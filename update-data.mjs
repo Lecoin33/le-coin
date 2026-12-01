@@ -1,30 +1,46 @@
 // Copie des lieux de la métropole de Bordeaux depuis OpenStreetMap vers des
 // fichiers JSON (données publiques, aucune donnée personnelle).
+// Une seule requête par zone (9 au total) pour ménager les serveurs publics.
 import fs from "node:fs";
 const OUT = process.env.OUT || "data";
-const PAUSE = Number(process.env.PAUSE_MS ?? 4000);
+const PAUSE = Number(process.env.PAUSE_MS ?? 10000);
+const BO = Number(process.env.BACKOFF_MS ?? 20000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const EP = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+const EP = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+];
 const S0 = 44.72, W0 = -0.80, N0 = 44.99, E0 = -0.40, ROWS = 3, COLS = 3;
 const today = new Date().toISOString().slice(0, 10);
+const T0 = Date.now(), LIMIT = 100 * 60 * 1000;
 
-async function post(q) {
-  for (let t = 0; t < 4; t++) {
+async function post(q, label) {
+  for (let t = 0; t < 8; t++) {
     for (const u of EP) {
+      if (Date.now() - T0 > LIMIT) throw new Error("délai dépassé");
       try {
         const r = await fetch(u, {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: "data=" + encodeURIComponent(q),
-          signal: AbortSignal.timeout(240000),
+          signal: AbortSignal.timeout(300000),
         });
-        if (r.ok) return await r.json();
-        console.log("  réponse", r.status, "de", u);
+        if (r.ok) {
+          const j = await r.json();
+          if (j.remark && /error|timed out|out of memory/i.test(j.remark)) throw new Error(j.remark.slice(0, 80));
+          return j;
+        }
+        console.log("  " + label + " : réponse", r.status, "de", u.split("/")[2]);
+        const ra = Number(r.headers.get("retry-after"));
+        if (ra > 0) await sleep(Math.min(ra, 120) * 1000);
       } catch (e) {
-        console.log("  échec", u, e.message);
+        console.log("  " + label + " : échec", u.split("/")[2], e.message);
       }
     }
-    await sleep(PAUSE * (t + 2));
+    console.log("  " + label + " : nouvel essai dans", Math.round((BO * (t + 1)) / 1000), "s");
+    await sleep(BO * (t + 1));
   }
   throw new Error("Overpass indisponible");
 }
@@ -41,26 +57,34 @@ function saType(t) {
 }
 const SHOP = { bakery: "Boulangerie", pastry: "Pâtisserie", butcher: "Boucherie", greengrocer: "Primeur", supermarket: "Supermarché", convenience: "Supérette", cheese: "Fromagerie", seafood: "Poissonnerie", deli: "Traiteur", wine: "Cave à vin", chocolate: "Chocolaterie" };
 const shopSub = (x) => x === "bakery" || x === "pastry" ? "Boulangeries" : x === "butcher" ? "Boucheries" : x === "greengrocer" ? "Primeurs" : x === "supermarket" || x === "convenience" ? "Supermarchés" : "Autres";
+const inn = (v, list) => list.includes(v);
 
-// parts : filtres Overpass ; ty : type affiché ; k : code d'icône ; s : sous-catégorie
+// parts : filtres Overpass ; match : même règle côté JavaScript ; ty : type affiché ; k : icône ; s : sous-catégorie
 const CATS = {
-  shop: { parts: ['["shop"~"^(bakery|pastry|butcher|greengrocer|supermarket|convenience|cheese|seafood|deli|wine|chocolate)$"]'], ty: (t) => SHOP[t.shop] || "Commerce", k: (t) => t.shop, s: (t) => shopSub(t.shop) },
-  resto: { parts: ['["amenity"="restaurant"]'], ty: () => "Restaurant", k: () => "resto" },
-  bars: { parts: ['["amenity"~"^(bar|pub)$"]'], ty: () => "Bar", k: (t) => t.amenity },
-  club: { parts: ['["amenity"="nightclub"]'], ty: () => "Boîte de nuit", k: () => "club" },
+  shop: { parts: ['["shop"~"^(bakery|pastry|butcher|greengrocer|supermarket|convenience|cheese|seafood|deli|wine|chocolate)$"]'],
+    match: (t) => inn(t.shop, Object.keys(SHOP)), ty: (t) => SHOP[t.shop] || "Commerce", k: (t) => t.shop, s: (t) => shopSub(t.shop) },
+  resto: { parts: ['["amenity"="restaurant"]'], match: (t) => t.amenity === "restaurant", ty: () => "Restaurant", k: () => "resto" },
+  bars: { parts: ['["amenity"~"^(bar|pub)$"]'], match: (t) => inn(t.amenity, ["bar", "pub"]), ty: () => "Bar", k: (t) => t.amenity },
+  club: { parts: ['["amenity"="nightclub"]'], match: (t) => t.amenity === "nightclub", ty: () => "Boîte de nuit", k: () => "club" },
   culture: { parts: ['["amenity"~"^(cinema|theatre|arts_centre)$"]', '["tourism"~"^(museum|gallery)$"]'],
+    match: (t) => inn(t.amenity, ["cinema", "theatre", "arts_centre"]) || inn(t.tourism, ["museum", "gallery"]),
     ty: (t) => ({ cinema: "Cinéma", theatre: "Théâtre", arts_centre: "Centre d’art" }[t.amenity]) || (t.tourism === "museum" ? "Musée" : t.tourism === "gallery" ? "Galerie" : "Lieu culturel"), k: (t) => t.amenity || t.tourism },
   family: { parts: ['["leisure"="playground"]["name"]', '["tourism"~"^(zoo|aquarium|theme_park)$"]', '["leisure"="water_park"]'],
+    match: (t) => (t.leisure === "playground" && !!t.name) || inn(t.tourism, ["zoo", "aquarium", "theme_park"]) || t.leisure === "water_park",
     ty: (t) => t.leisure === "playground" ? "Aire de jeux" : t.tourism === "zoo" ? "Zoo" : t.tourism === "aquarium" ? "Aquarium" : t.tourism === "theme_park" ? "Parc d’attractions" : "Parc aquatique",
     k: (t) => t.leisure === "playground" ? "playground" : (t.tourism || t.leisure) },
   friends: { parts: ['["leisure"~"^(bowling_alley|escape_game|miniature_golf|amusement_arcade|trampoline_park)$"]'],
+    match: (t) => inn(t.leisure, ["bowling_alley", "escape_game", "miniature_golf", "amusement_arcade", "trampoline_park"]),
     ty: (t) => ({ bowling_alley: "Bowling", escape_game: "Escape game", miniature_golf: "Mini-golf", amusement_arcade: "Salle de jeux", trampoline_park: "Parc de trampolines" }[t.leisure]) || "Loisir", k: (t) => t.leisure },
   walks: { parts: ['["leisure"~"^(park|nature_reserve|garden)$"]["name"]', '["natural"="wood"]["name"]'],
+    match: (t) => (inn(t.leisure, ["park", "nature_reserve", "garden"]) && !!t.name) || (t.natural === "wood" && !!t.name),
     ty: (t) => t.natural === "wood" ? "Forêt ou bois" : t.leisure === "nature_reserve" ? "Réserve naturelle" : t.leisure === "garden" ? "Jardin" : "Parc", k: (t) => t.natural === "wood" ? "wood" : t.leisure },
   health: { parts: ['["amenity"~"^(doctors|dentist|pharmacy|hospital|clinic)$"]', '["healthcare"~"^(doctor|dentist|physiotherapist|laboratory|optometrist|psychotherapist|midwife|podiatrist|speech_therapist|blood_donation|hospital|clinic)$"]'],
+    match: (t) => inn(t.amenity, ["doctors", "dentist", "pharmacy", "hospital", "clinic"]) || inn(t.healthcare, ["doctor", "dentist", "physiotherapist", "laboratory", "optometrist", "psychotherapist", "midwife", "podiatrist", "speech_therapist", "blood_donation", "hospital", "clinic"]),
     ty: (t) => SL[saType(t)], k: (t) => saType(t), s: (t) => SC[saType(t)] },
-  park: { parts: ['["amenity"="parking"]["parking"~"^(multi-storey|underground)$"]', '["amenity"="parking"]["park_ride"]'], ty: () => "Parking", k: () => "park" },
-  taxi: { parts: ['["amenity"="taxi"]'], ty: () => "Station de taxis", k: () => "taxi" },
+  park: { parts: ['["amenity"="parking"]["parking"~"^(multi-storey|underground)$"]', '["amenity"="parking"]["park_ride"]'],
+    match: (t) => t.amenity === "parking" && (inn(t.parking, ["multi-storey", "underground"]) || t.park_ride !== undefined), ty: () => "Parking", k: () => "park" },
+  taxi: { parts: ['["amenity"="taxi"]'], match: (t) => t.amenity === "taxi", ty: () => "Station de taxis", k: () => "taxi" },
 };
 
 function cells() {
@@ -85,31 +109,46 @@ function compact(e, c) {
 
 fs.mkdirSync(OUT, { recursive: true });
 let failed = 0;
-for (const [k, c] of Object.entries(CATS)) {
-  console.log("Catégorie", k);
+const store = Object.fromEntries(Object.keys(CATS).map((k) => [k, new Map()]));
+const allParts = Object.values(CATS).flatMap((c) => c.parts);
+const zones = cells();
+let zoneFail = 0;
+for (let z = 0; z < zones.length; z++) {
+  const label = "zone " + (z + 1) + "/" + zones.length;
+  console.log(label);
   try {
-    const seen = new Map();
-    for (const b of cells()) {
-      const q = "[out:json][timeout:200];(" + c.parts.map((x) => "nw" + x + "(" + b + ");").join("") + ");out center tags;";
-      const j = await post(q);
-      for (const e of j.elements || []) {
+    const q = "[out:json][timeout:300];(" + allParts.map((x) => "nw" + x + "(" + zones[z] + ");").join("") + ");out center tags;";
+    const j = await post(q, label);
+    let n = 0;
+    for (const e of j.elements || []) {
+      const t = e.tags || {};
+      for (const [k, c] of Object.entries(CATS)) {
+        if (!c.match(t)) continue;
         const o = compact(e, c);
-        if (o && !seen.has(o.i)) seen.set(o.i, o);
+        if (o && !store[k].has(o.i)) { store[k].set(o.i, o); n++; }
       }
-      await sleep(PAUSE);
     }
-    const items = [...seen.values()];
-    fs.writeFileSync(OUT + "/" + k + ".json", JSON.stringify({ u: today, n: items.length, items }));
-    console.log("  ", items.length, "lieux");
+    console.log("  ", n, "lieux dans cette zone");
   } catch (e) {
-    failed++;
-    console.log("  ÉCHEC", k, e.message);
+    zoneFail++;
+    console.log("  ÉCHEC", label, e.message);
   }
+  await sleep(PAUSE);
+}
+if (zoneFail === 0) {
+  for (const [k, m] of Object.entries(store)) {
+    const items = [...m.values()];
+    fs.writeFileSync(OUT + "/" + k + ".json", JSON.stringify({ u: today, n: items.length, items }));
+    console.log(k, ":", items.length, "lieux");
+  }
+} else {
+  failed++;
+  console.log(zoneFail + " zone(s) en échec : les fichiers de lieux ne sont pas mis à jour (relance la tâche).");
 }
 
 console.log("Tracé des trams");
 try {
-  const j = await post('[out:json][timeout:200];rel["route"="tram"](44.70,-0.82,45.00,-0.38);out geom;');
+  const j = await post('[out:json][timeout:200];rel["route"="tram"](44.70,-0.82,45.00,-0.38);out geom;', "trams");
   const rels = (j.elements || []).filter((e) => e.members).map((e) => {
     const t = e.tags || {}, ways = [];
     for (const m of e.members)
