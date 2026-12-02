@@ -85,6 +85,7 @@ const CATS = {
   park: { parts: ['["amenity"="parking"]["parking"~"^(multi-storey|underground)$"]', '["amenity"="parking"]["park_ride"]'],
     match: (t) => t.amenity === "parking" && (inn(t.parking, ["multi-storey", "underground"]) || t.park_ride !== undefined), ty: () => "Parking", k: () => "park" },
   taxi: { parts: ['["amenity"="taxi"]'], match: (t) => t.amenity === "taxi", ty: () => "Station de taxis", k: () => "taxi" },
+  fuel: { parts: ['["amenity"="fuel"]'], match: (t) => t.amenity === "fuel", ty: () => "Station-service", k: () => "fuel" },
 };
 
 function cells() {
@@ -103,7 +104,7 @@ function compact(e, c) {
   add("n", t.name); add("k", c.k && c.k(t)); add("s", c.s && c.s(t));
   add("c", t.cuisine); add("p", t.capacity); add("f", t.fee); add("o", t.operator);
   add("tel", t.phone || t["contact:phone"]); add("w", t.website || t["contact:website"]);
-  add("h", t.opening_hours); add("r", t.park_ride); add("a", ad);
+  add("h", t.opening_hours); add("r", t.park_ride); add("a", ad); add("b", t.brand || t.operator);
   return o;
 }
 
