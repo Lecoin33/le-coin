@@ -86,7 +86,15 @@ const CATS = {
     match: (t) => t.amenity === "parking" && (inn(t.parking, ["multi-storey", "underground"]) || t.park_ride !== undefined), ty: () => "Parking", k: () => "park" },
   taxi: { parts: ['["amenity"="taxi"]'], match: (t) => t.amenity === "taxi", ty: () => "Station de taxis", k: () => "taxi" },
   fuel: { parts: ['["amenity"="fuel"]'], match: (t) => t.amenity === "fuel", ty: () => "Station-service", k: () => "fuel" },
+  toilets: { parts: ['["amenity"="toilets"]'], match: (t) => t.amenity === "toilets" && !inn(t.access, ["private", "no"]), ty: () => "Toilettes publiques", k: () => "toilets" },
+  ev: { parts: ['["amenity"="charging_station"]'], match: (t) => t.amenity === "charging_station", ty: () => "Borne de recharge", k: () => "ev" },
+  train: { parts: ['["railway"~"^(station|halt)$"]["name"]["station"!="subway"]'], match: (t) => inn(t.railway, ["station", "halt"]) && !!t.name && t.station !== "subway", ty: () => "Gare ou halte", k: () => "train" },
+  ferry: { parts: ['["amenity"="ferry_terminal"]'], match: (t) => t.amenity === "ferry_terminal", ty: () => "Embarcadère", k: () => "ferry" },
 };
+const SOCK = { type2: "Type 2", type2_combo: "CCS", chademo: "CHAdeMO", type1: "Type 1", schuko: "Prise domestique", typee: "Prise domestique" };
+function sockets(t) {
+  return Object.keys(SOCK).map((k) => { const v = t["socket:" + k]; return v && v !== "0" ? SOCK[k] + (/^\d+$/.test(v) && v !== "1" ? " ×" + v : "") : ""; }).filter(Boolean).join(", ");
+}
 
 function cells() {
   const out = [], dl = (N0 - S0) / ROWS, dn = (E0 - W0) / COLS;
@@ -104,7 +112,7 @@ function compact(e, c) {
   add("n", t.name); add("k", c.k && c.k(t)); add("s", c.s && c.s(t));
   add("c", t.cuisine); add("p", t.capacity); add("f", t.fee); add("o", t.operator);
   add("tel", t.phone || t["contact:phone"]); add("w", t.website || t["contact:website"]);
-  add("h", t.opening_hours); add("r", t.park_ride); add("a", ad); add("b", t.brand || t.operator);
+  add("h", t.opening_hours); add("r", t.park_ride); add("a", ad); add("b", t.brand || t.operator); add("wc", t.wheelchair); if (t.amenity === "charging_station") add("e", sockets(t));
   return o;
 }
 
