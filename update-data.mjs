@@ -2,6 +2,8 @@
 // fichiers JSON (données publiques, aucune donnée personnelle).
 // Une seule requête par zone (9 au total) pour ménager les serveurs publics.
 import fs from "node:fs";
+import { spawn } from "node:child_process";
+import readline from "node:readline";
 const OUT = process.env.OUT || "data";
 const PAUSE = Number(process.env.PAUSE_MS ?? 10000);
 const BO = Number(process.env.BACKOFF_MS ?? 20000);
@@ -171,5 +173,105 @@ try {
 } catch (e) {
   failed++;
   console.log("  ÉCHEC tram", e.message);
+}
+// ---- Lignes TBM (GTFS officiel) : tram, bus de nuit, bateau, scolaire ----
+const GTFS_URL = "https://bdx.mecatran.com/utw/ws/gtfsfeed/static/bordeaux?apiKey=opendata-bordeaux-metropole-flux-gtfs-rt";
+function csvLine(l) {
+  const o = []; let c = "", q = false;
+  for (let i = 0; i < l.length; i++) {
+    const ch = l[i];
+    if (q) { if (ch === '"') { if (l[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { o.push(c); c = ""; }
+    else c += ch;
+  }
+  o.push(c);
+  return o;
+}
+async function eachRow(zip, name, fn) {
+  const p = spawn("unzip", ["-p", zip, name]);
+  p.on("error", () => {});
+  const rl = readline.createInterface({ input: p.stdout, crlfDelay: Infinity });
+  let h = null;
+  for await (const line of rl) {
+    if (!line) continue;
+    if (!h) { h = csvLine(line.replace(/^\uFEFF/, "")).map((x) => x.trim()); continue; }
+    const v = csvLine(line), o = {};
+    for (let i = 0; i < h.length; i++) o[h[i]] = v[i];
+    fn(o);
+  }
+}
+function routeKind(r) {
+  const sn = (r.route_short_name || "").trim(), all = sn + " " + (r.route_long_name || "") + " " + (r.route_desc || ""), ty = Number(r.route_type);
+  if (ty === 0) return "tram";
+  if (ty === 4) return "boat";
+  if (ty === 712 || /scol/i.test(all) || /^sc?\s?\d+$/i.test(sn)) return "school";
+  if (/nuit|night|noctambus/i.test(all) || /^n\s?\d+$/i.test(sn)) return "night";
+  if (/^bat\s?\d*$/i.test(sn) || /bateau|fluvial|batcub/i.test(all)) return "boat";
+  return "bus";
+}
+async function gtfsFile() {
+  if (process.env.GTFS_FILE) return process.env.GTFS_FILE;
+  const r = await fetch(GTFS_URL, { signal: AbortSignal.timeout(600000) });
+  if (!r.ok) throw new Error("GTFS HTTP " + r.status);
+  const f = "/tmp/tbm-gtfs.zip";
+  fs.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
+  return f;
+}
+async function buildLines(zip) {
+  const SEP = "\u0001", special = new Set(["tram", "night", "boat", "school"]), routes = new Map();
+  await eachRow(zip, "routes.txt", (o) => routes.set(o.route_id, { id: o.route_id, s: (o.route_short_name || "").trim(), l: (o.route_long_name || "").trim(), t: Number(o.route_type), c: (o.route_color || "").trim(), k: routeKind(o) }));
+  const tripRoute = new Map(), shapeCount = new Map();
+  await eachRow(zip, "trips.txt", (o) => {
+    const r = routes.get(o.route_id);
+    if (!r || !special.has(r.k)) return;
+    tripRoute.set(o.trip_id, o.route_id);
+    if (o.shape_id) { const key = [o.route_id, o.direction_id || "0", o.shape_id].join(SEP); shapeCount.set(key, (shapeCount.get(key) || 0) + 1); }
+  });
+  const best = new Map();
+  for (const [key, n] of shapeCount) {
+    const [rid, dir, sid] = key.split(SEP), k = rid + SEP + dir;
+    if (!best.has(k) || best.get(k).n < n) best.set(k, { rid, sid, n });
+  }
+  const wanted = new Map();
+  for (const b of best.values()) wanted.set(b.sid, b.rid);
+  const pts = new Map();
+  await eachRow(zip, "shapes.txt", (o) => {
+    if (!wanted.has(o.shape_id)) return;
+    let a = pts.get(o.shape_id); if (!a) { a = []; pts.set(o.shape_id, a); }
+    a.push([Number(o.shape_pt_sequence), Number(o.shape_pt_lat), Number(o.shape_pt_lon)]);
+  });
+  const simplify = (a) => { a.sort((x, y) => x[0] - y[0]); const out = []; let last = null; for (const p of a) { if (!last || Math.hypot((p[1] - last[0]) * 111000, (p[2] - last[1]) * 79000) > 8) { out.push([+p[1].toFixed(5), +p[2].toFixed(5)]); last = [p[1], p[2]]; } } return out; };
+  const rstops = new Map();
+  await eachRow(zip, "stop_times.txt", (o) => {
+    const rid = tripRoute.get(o.trip_id); if (!rid) return;
+    let s = rstops.get(rid); if (!s) { s = new Set(); rstops.set(rid, s); }
+    s.add(o.stop_id);
+  });
+  const coords = new Map();
+  await eachRow(zip, "stops.txt", (o) => coords.set(o.stop_id, [Number(o.stop_lat), Number(o.stop_lon), (o.stop_name || "").trim()]));
+  const stops = [], sidx = new Map(), out = [];
+  for (const r of routes.values()) {
+    if (!special.has(r.k)) continue;
+    const sh = []; for (const b of best.values()) if (b.rid === r.id && pts.has(b.sid)) sh.push(simplify(pts.get(b.sid)));
+    const st = [];
+    for (const id of rstops.get(r.id) || []) {
+      const c = coords.get(id); if (!c || Number.isNaN(c[0])) continue;
+      if (!sidx.has(id)) { sidx.set(id, stops.length); stops.push([+c[0].toFixed(5), +c[1].toFixed(5), c[2]]); }
+      st.push(sidx.get(id));
+    }
+    out.push({ id: r.id, s: r.s, l: r.l, t: r.t, c: r.c, k: r.k, sh, st });
+  }
+  const others = [...new Set([...routes.values()].filter((r) => r.k === "bus").map((r) => r.s || r.l))].sort((a, b) => a.localeCompare(b, "fr", { numeric: true }));
+  return { u: today, routes: out, stops, others };
+}
+console.log("Lignes TBM (GTFS)");
+try {
+  const lines = await buildLines(await gtfsFile());
+  fs.writeFileSync(OUT + "/lines.json", JSON.stringify(lines));
+  console.log("  ", lines.routes.length, "lignes (tram, nuit, bateau, scolaire),", lines.stops.length, "arrêts");
+} catch (e) {
+  failed++;
+  console.log("  ÉCHEC lignes", e.message);
 }
 if (failed) process.exitCode = 1;
