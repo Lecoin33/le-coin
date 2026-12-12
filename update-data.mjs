@@ -120,42 +120,60 @@ function compact(e, c) {
 
 fs.mkdirSync(OUT, { recursive: true });
 let failed = 0;
+// Trois groupes de catégories par zone : des requêtes plus légères, donc moins de refus des serveurs publics.
+const GROUPS = [
+  ["shop", "resto", "bars", "club", "culture"],
+  ["family", "friends", "walks", "health"],
+  ["park", "taxi", "fuel", "toilets", "ev", "train", "ferry"],
+];
 const store = Object.fromEntries(Object.keys(CATS).map((k) => [k, new Map()]));
-const allParts = Object.values(CATS).flatMap((c) => c.parts);
+const bad = Object.fromEntries(Object.keys(CATS).map((k) => [k, 0]));
 const zones = cells();
-let zoneFail = 0;
-for (let z = 0; z < zones.length; z++) {
-  const label = "zone " + (z + 1) + "/" + zones.length;
+async function runJob(z, g) {
+  const label = "zone " + (z + 1) + "/" + zones.length + ", groupe " + (g + 1) + "/" + GROUPS.length;
   console.log(label);
-  try {
-    const q = "[out:json][timeout:300];(" + allParts.map((x) => "nw" + x + "(" + zones[z] + ");").join("") + ");out center tags;";
-    const j = await post(q, label);
-    let n = 0;
-    for (const e of j.elements || []) {
-      const t = e.tags || {};
-      for (const [k, c] of Object.entries(CATS)) {
-        if (!c.match(t)) continue;
-        const o = compact(e, c);
-        if (o && !store[k].has(o.i)) { store[k].set(o.i, o); n++; }
-      }
+  const parts = GROUPS[g].flatMap((k) => CATS[k].parts);
+  const q = "[out:json][timeout:300];(" + parts.map((x) => "nw" + x + "(" + zones[z] + ");").join("") + ");out center tags;";
+  const j = await post(q, label);
+  for (const e of j.elements || []) {
+    const t = e.tags || {};
+    for (const k of GROUPS[g]) {
+      const c = CATS[k];
+      if (!c.match(t)) continue;
+      const o = compact(e, c);
+      if (o && !store[k].has(o.i)) store[k].set(o.i, o);
     }
-    console.log("  ", n, "lieux dans cette zone");
-  } catch (e) {
-    zoneFail++;
-    console.log("  ÉCHEC", label, e.message);
   }
-  await sleep(PAUSE);
+  console.log("   ok");
 }
-if (zoneFail === 0) {
-  for (const [k, m] of Object.entries(store)) {
-    const items = [...m.values()];
-    fs.writeFileSync(OUT + "/" + k + ".json", JSON.stringify({ u: today, n: items.length, items }));
+let todo = [];
+for (let z = 0; z < zones.length; z++) for (let g = 0; g < GROUPS.length; g++) todo.push([z, g]);
+for (let pass = 0; pass < 2 && todo.length; pass++) {
+  if (pass) {
+    console.log(todo.length + " requête(s) à refaire dans quelques minutes");
+    await sleep(PAUSE * 18);
+  }
+  const next = [];
+  for (const [z, g] of todo) {
+    try { await runJob(z, g); } catch (e) { console.log("  ÉCHEC", e.message); next.push([z, g]); }
+    await sleep(PAUSE);
+  }
+  todo = next;
+}
+for (const [z, g] of todo) for (const k of GROUPS[g]) bad[k]++;
+for (const [k, m] of Object.entries(store)) {
+  const file = OUT + "/" + k + ".json", items = [...m.values()];
+  if (bad[k] === 0) {
+    fs.writeFileSync(file, JSON.stringify({ u: today, n: items.length, items }));
     console.log(k, ":", items.length, "lieux");
+  } else if (!fs.existsSync(file)) {
+    fs.writeFileSync(file, JSON.stringify({ u: today, n: items.length, partial: true, items }));
+    console.log(k, ":", items.length, "lieux (copie PARTIELLE : " + bad[k] + " zone(s) manquante(s))");
+  } else {
+    console.log(k, ": copie précédente conservée (" + bad[k] + " zone(s) en échec)");
   }
-} else {
-  failed++;
-  console.log(zoneFail + " zone(s) en échec : les fichiers de lieux ne sont pas mis à jour (relance la tâche).");
 }
+if (todo.length) failed++;
 
 console.log("Tracé des trams");
 try {
