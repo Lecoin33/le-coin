@@ -18,7 +18,7 @@ const S0 = 44.72, W0 = -0.80, N0 = 44.99, E0 = -0.40, ROWS = 3, COLS = 3;
 const today = new Date().toISOString().slice(0, 10);
 const T0 = Date.now(), LIMIT = 100 * 60 * 1000;
 
-async function post(q, label) {
+async function post(q, label, ok = (j) => (j.elements || []).length > 0) {
   for (let t = 0; t < 8; t++) {
     for (const u of EP) {
       if (Date.now() - T0 > LIMIT) throw new Error("délai dépassé");
@@ -32,6 +32,7 @@ async function post(q, label) {
         if (r.ok) {
           const j = await r.json();
           if (j.remark && /error|timed out|out of memory/i.test(j.remark)) throw new Error(j.remark.slice(0, 80));
+          if (!ok(j)) throw new Error("réponse vide ou incomplète");
           return j;
         }
         console.log("  " + label + " : réponse", r.status, "de", u.split("/")[2]);
@@ -163,14 +164,17 @@ for (let pass = 0; pass < 2 && todo.length; pass++) {
 for (const [z, g] of todo) for (const k of GROUPS[g]) bad[k]++;
 for (const [k, m] of Object.entries(store)) {
   const file = OUT + "/" + k + ".json", items = [...m.values()];
-  if (bad[k] === 0) {
+  let prevN = 0;
+  try { prevN = JSON.parse(fs.readFileSync(file, "utf8")).items.length; } catch { prevN = 0; }
+  if (bad[k] === 0 && items.length > 0) {
     fs.writeFileSync(file, JSON.stringify({ u: today, n: items.length, items }));
     console.log(k, ":", items.length, "lieux");
-  } else if (!fs.existsSync(file)) {
+  } else if (prevN === 0 && items.length > 0) {
     fs.writeFileSync(file, JSON.stringify({ u: today, n: items.length, partial: true, items }));
     console.log(k, ":", items.length, "lieux (copie PARTIELLE : " + bad[k] + " zone(s) manquante(s))");
   } else {
-    console.log(k, ": copie précédente conservée (" + bad[k] + " zone(s) en échec)");
+    console.log(k, ": copie précédente conservée (" + bad[k] + " zone(s) en échec, " + items.length + " lieux reçus)");
+    failed++;
   }
 }
 if (todo.length) failed++;
