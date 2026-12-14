@@ -18,10 +18,14 @@ const S0 = 44.72, W0 = -0.80, N0 = 44.99, E0 = -0.40, ROWS = 3, COLS = 3;
 const today = new Date().toISOString().slice(0, 10);
 const T0 = Date.now(), LIMIT = 100 * 60 * 1000;
 
-async function post(q, label, ok = (j) => (j.elements || []).length > 0) {
-  for (let t = 0; t < 8; t++) {
+const mfail = new Map();
+async function post(q, label, ok = (j) => (j.elements || []).length > 0, tries = 4) {
+  let heavy = false;
+  for (let t = 0; t < tries; t++) {
+    heavy = false;
     for (const u of EP) {
       if (Date.now() - T0 > LIMIT) throw new Error("délai dépassé");
+      if ((mfail.get(u) || 0) >= 5 && EP.some((x) => (mfail.get(x) || 0) < 5)) continue;
       try {
         const r = await fetch(u, {
           method: "POST",
@@ -31,21 +35,25 @@ async function post(q, label, ok = (j) => (j.elements || []).length > 0) {
         });
         if (r.ok) {
           const j = await r.json();
-          if (j.remark && /error|timed out|out of memory/i.test(j.remark)) throw new Error(j.remark.slice(0, 80));
-          if (!ok(j)) throw new Error("réponse vide ou incomplète");
+          if (j.remark && /error|timed out|out of memory/i.test(j.remark)) { heavy = true; throw new Error(j.remark.slice(0, 80)); }
+          if (!ok(j)) { heavy = true; throw new Error("réponse vide ou incomplète"); }
+          mfail.set(u, 0);
           return j;
         }
+        mfail.set(u, (mfail.get(u) || 0) + 1);
         console.log("  " + label + " : réponse", r.status, "de", u.split("/")[2]);
         const ra = Number(r.headers.get("retry-after"));
         if (ra > 0) await sleep(Math.min(ra, 120) * 1000);
       } catch (e) {
+        mfail.set(u, (mfail.get(u) || 0) + 1);
+        if (e.name === "TimeoutError") heavy = true;
         console.log("  " + label + " : échec", u.split("/")[2], e.message);
       }
     }
     console.log("  " + label + " : nouvel essai dans", Math.round((BO * (t + 1)) / 1000), "s");
     await sleep(BO * (t + 1));
   }
-  throw new Error("Overpass indisponible");
+  throw new Error("Overpass indisponible" + (heavy ? " (réponse trop lourde ou vide)" : ""));
 }
 
 const SL = { ph: "Pharmacie", md: "Médecin", de: "Dentiste", ho: "Hôpital ou clinique", au: "Autre soin" };
@@ -121,81 +129,6 @@ function compact(e, c) {
 
 fs.mkdirSync(OUT, { recursive: true });
 let failed = 0;
-// Trois groupes de catégories par zone : des requêtes plus légères, donc moins de refus des serveurs publics.
-const GROUPS = [
-  ["shop", "resto", "bars", "club", "culture"],
-  ["family", "friends", "walks", "health"],
-  ["park", "taxi", "fuel", "toilets", "ev", "train", "ferry"],
-];
-const store = Object.fromEntries(Object.keys(CATS).map((k) => [k, new Map()]));
-const bad = Object.fromEntries(Object.keys(CATS).map((k) => [k, 0]));
-const zones = cells();
-async function runJob(z, g) {
-  const label = "zone " + (z + 1) + "/" + zones.length + ", groupe " + (g + 1) + "/" + GROUPS.length;
-  console.log(label);
-  const parts = GROUPS[g].flatMap((k) => CATS[k].parts);
-  const q = "[out:json][timeout:300];(" + parts.map((x) => "nw" + x + "(" + zones[z] + ");").join("") + ");out center tags;";
-  const j = await post(q, label);
-  for (const e of j.elements || []) {
-    const t = e.tags || {};
-    for (const k of GROUPS[g]) {
-      const c = CATS[k];
-      if (!c.match(t)) continue;
-      const o = compact(e, c);
-      if (o && !store[k].has(o.i)) store[k].set(o.i, o);
-    }
-  }
-  console.log("   ok");
-}
-let todo = [];
-for (let z = 0; z < zones.length; z++) for (let g = 0; g < GROUPS.length; g++) todo.push([z, g]);
-for (let pass = 0; pass < 2 && todo.length; pass++) {
-  if (pass) {
-    console.log(todo.length + " requête(s) à refaire dans quelques minutes");
-    await sleep(PAUSE * 18);
-  }
-  const next = [];
-  for (const [z, g] of todo) {
-    try { await runJob(z, g); } catch (e) { console.log("  ÉCHEC", e.message); next.push([z, g]); }
-    await sleep(PAUSE);
-  }
-  todo = next;
-}
-for (const [z, g] of todo) for (const k of GROUPS[g]) bad[k]++;
-for (const [k, m] of Object.entries(store)) {
-  const file = OUT + "/" + k + ".json", items = [...m.values()];
-  let prevN = 0;
-  try { prevN = JSON.parse(fs.readFileSync(file, "utf8")).items.length; } catch { prevN = 0; }
-  if (bad[k] === 0 && items.length > 0) {
-    fs.writeFileSync(file, JSON.stringify({ u: today, n: items.length, items }));
-    console.log(k, ":", items.length, "lieux");
-  } else if (prevN === 0 && items.length > 0) {
-    fs.writeFileSync(file, JSON.stringify({ u: today, n: items.length, partial: true, items }));
-    console.log(k, ":", items.length, "lieux (copie PARTIELLE : " + bad[k] + " zone(s) manquante(s))");
-  } else {
-    console.log(k, ": copie précédente conservée (" + bad[k] + " zone(s) en échec, " + items.length + " lieux reçus)");
-    failed++;
-  }
-}
-if (todo.length) failed++;
-
-console.log("Tracé des trams");
-try {
-  const j = await post('[out:json][timeout:200];rel["route"="tram"](44.70,-0.82,45.00,-0.38);out geom;', "trams");
-  const rels = (j.elements || []).filter((e) => e.members).map((e) => {
-    const t = e.tags || {}, ways = [];
-    for (const m of e.members)
-      if (m.type === "way" && m.geometry && m.geometry.length > 1)
-        ways.push(m.geometry.map((g) => [+g.lat.toFixed(5), +g.lon.toFixed(5)]));
-    const col = t.colour || "";
-    return { ref: t.ref || t.name || "", col: /^#?[0-9a-f]{3,6}$/i.test(col) ? (col[0] === "#" ? col : "#" + col) : "", ways };
-  }).filter((r) => r.ways.length);
-  fs.writeFileSync(OUT + "/tram.json", JSON.stringify({ u: today, rels }));
-  console.log("  ", rels.length, "relations");
-} catch (e) {
-  failed++;
-  console.log("  ÉCHEC tram", e.message);
-}
 // ---- Lignes TBM (GTFS officiel) : tram, bus de nuit, bateau, scolaire ----
 const GTFS_URL = "https://bdx.mecatran.com/utw/ws/gtfsfeed/static/bordeaux?apiKey=opendata-bordeaux-metropole-flux-gtfs-rt";
 function csvLine(l) {
@@ -296,4 +229,78 @@ try {
   failed++;
   console.log("  ÉCHEC lignes", e.message);
 }
+// Trois groupes de catégories par zone : des requêtes plus légères, donc moins de refus des serveurs publics.
+const GROUPS = [
+  ["shop", "resto", "bars", "club", "culture"],
+  ["family", "friends", "walks", "health"],
+  ["park", "taxi", "fuel", "toilets", "ev", "train", "ferry"],
+];
+const store = Object.fromEntries(Object.keys(CATS).map((k) => [k, new Map()]));
+const bad = Object.fromEntries(Object.keys(CATS).map((k) => [k, 0]));
+const zones = cells();
+const ORDER = [4, 1, 3, 5, 7, 0, 2, 6, 8]; // le centre d'abord
+async function runJob(box, g, label, strict) {
+  const parts = GROUPS[g].flatMap((k) => CATS[k].parts);
+  const q = "[out:json][timeout:300];(" + parts.map((x) => "nw" + x + "(" + box + ");").join("") + ");out center tags;";
+  const j = await post(q, label, strict ? undefined : () => true);
+  for (const e of j.elements || []) {
+    const t = e.tags || {};
+    for (const k of GROUPS[g]) {
+      const c = CATS[k];
+      if (!c.match(t)) continue;
+      const o = compact(e, c);
+      if (o && !store[k].has(o.i)) store[k].set(o.i, o);
+    }
+  }
+  console.log("   ok :", (j.elements || []).length, "éléments");
+}
+// Retourne le nombre de morceaux de zone manquants. Une zone trop lourde est découpée en 4 (une seule fois).
+async function runBox(box, g, depth, label) {
+  try {
+    console.log(label);
+    await runJob(box, g, label, depth === 0);
+    return 0;
+  } catch (e) {
+    if (depth >= 1 || !/trop lourde/.test(e.message)) { console.log("  ÉCHEC", label, e.message); return 1; }
+    console.log("  découpage en 4 :", label);
+    const [s0, w0, n0, e0] = box.split(",").map(Number), ms = (s0 + n0) / 2, mw = (w0 + e0) / 2;
+    const subs = [[s0, w0, ms, mw], [s0, mw, ms, e0], [ms, w0, n0, mw], [ms, mw, n0, e0]];
+    let f = 0;
+    for (let i = 0; i < 4; i++) f += await runBox(subs[i].map((v) => v.toFixed(5)).join(","), g, depth + 1, label + "." + (i + 1));
+    return f;
+  }
+}
+let todo = [];
+for (const z of ORDER) for (let g = 0; g < GROUPS.length; g++) todo.push([z, g]);
+for (let pass = 0; pass < 2 && todo.length; pass++) {
+  if (pass) {
+    console.log(todo.length + " zone(s) à refaire dans quelques minutes");
+    await sleep(PAUSE * 18);
+  }
+  const next = [];
+  for (const [z, g] of todo) {
+    const f = await runBox(zones[z], g, 0, "zone " + (z + 1) + "/" + zones.length + ", groupe " + (g + 1) + "/" + GROUPS.length);
+    if (f) next.push([z, g]);
+    await sleep(PAUSE);
+  }
+  todo = next;
+}
+for (const [z, g] of todo) for (const k of GROUPS[g]) bad[k]++;
+for (const [k, m] of Object.entries(store)) {
+  const file = OUT + "/" + k + ".json", items = [...m.values()];
+  let prevN = 0;
+  try { prevN = JSON.parse(fs.readFileSync(file, "utf8")).items.length; } catch { prevN = 0; }
+  if (bad[k] === 0 && items.length > 0) {
+    fs.writeFileSync(file, JSON.stringify({ u: today, n: items.length, items }));
+    console.log(k, ":", items.length, "lieux");
+  } else if (prevN === 0 && items.length > 0) {
+    fs.writeFileSync(file, JSON.stringify({ u: today, n: items.length, partial: true, items }));
+    console.log(k, ":", items.length, "lieux (copie PARTIELLE : " + bad[k] + " zone(s) manquante(s))");
+  } else {
+    console.log(k, ": copie précédente conservée (" + bad[k] + " zone(s) en échec, " + items.length + " lieux reçus)");
+    failed++;
+  }
+}
+if (todo.length) failed++;
+
 if (failed) process.exitCode = 1;
