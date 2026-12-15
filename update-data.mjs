@@ -119,6 +119,8 @@ function compact(e, c) {
   if (p.lat == null || p.lon == null) return null;
   const ad = [((t["addr:housenumber"] || "") + " " + (t["addr:street"] || "")).trim(), t["addr:city"] || ""].filter(Boolean).join(", ");
   const o = { i: e.type[0] + e.id, la: +p.lat.toFixed(6), lo: +p.lon.toFixed(6), t: c.ty(t) };
+  const v = cityOf(p.lat, p.lon);
+  if (v) o.v = v;
   const add = (k, v) => { if (v) o[k] = v; };
   add("n", t.name); add("k", c.k && c.k(t)); add("s", c.s && c.s(t));
   add("c", t.cuisine); add("p", t.capacity); add("f", t.fee); add("o", t.operator);
@@ -237,6 +239,57 @@ const GROUPS = [
 ];
 const store = Object.fromEntries(Object.keys(CATS).map((k) => [k, new Map()]));
 const bad = Object.fromEntries(Object.keys(CATS).map((k) => [k, 0]));
+// ---- Communes : chaque lieu reçoit le nom de sa commune (limites administratives OpenStreetMap) ----
+let COMMUNES = [];
+function ringsOf(rel) {
+  const key = (p) => p[0].toFixed(6) + "," + p[1].toFixed(6);
+  const pool = (rel.members || []).filter((m) => m.type === "way" && m.role !== "inner" && m.geometry && m.geometry.length > 1).map((m) => m.geometry.map((g) => [g.lat, g.lon]));
+  const rings = [];
+  while (pool.length) {
+    let cur = pool.pop().slice(), grew = true;
+    while (grew && key(cur[0]) !== key(cur[cur.length - 1])) {
+      grew = false;
+      for (let i = 0; i < pool.length; i++) {
+        const w = pool[i], a = key(w[0]), b = key(w[w.length - 1]), c0 = key(cur[0]), c1 = key(cur[cur.length - 1]);
+        if (a === c1) cur = cur.concat(w.slice(1));
+        else if (b === c1) cur = cur.concat(w.slice().reverse().slice(1));
+        else if (b === c0) cur = w.slice(0, -1).concat(cur);
+        else if (a === c0) cur = w.slice().reverse().slice(0, -1).concat(cur);
+        else continue;
+        pool.splice(i, 1); grew = true; break;
+      }
+    }
+    rings.push(cur);
+  }
+  return rings;
+}
+function inRing(la, lo, ring) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [yi, xi] = ring[i], [yj, xj] = ring[j];
+    if (yi > la !== yj > la && lo < ((xj - xi) * (la - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function cityOf(la, lo) {
+  for (const c of COMMUNES) {
+    if (la < c.b[0] || la > c.b[2] || lo < c.b[1] || lo > c.b[3]) continue;
+    if (c.rings.some((r) => inRing(la, lo, r))) return c.n;
+  }
+  return "";
+}
+console.log("Communes");
+try {
+  const j = await post('[out:json][timeout:200];rel["boundary"="administrative"]["admin_level"="8"](44.65,-0.90,45.05,-0.30);out geom;', "communes");
+  COMMUNES = (j.elements || []).filter((e) => e.tags && e.tags.name && e.members).map((e) => {
+    const rings = ringsOf(e), pts = rings.flat();
+    return { n: e.tags.name, rings, b: [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))] };
+  }).filter((c) => c.rings.length);
+  console.log("  ", COMMUNES.length, "communes");
+} catch (e) {
+  failed++;
+  console.log("  ÉCHEC communes", e.message, "(les lieux seront copiés sans ville)");
+}
 const zones = cells();
 const ORDER = [4, 1, 3, 5, 7, 0, 2, 6, 8]; // le centre d'abord
 async function runJob(box, g, label, strict) {
