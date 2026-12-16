@@ -66,15 +66,29 @@ function saType(t) {
   if (a === "hospital" || a === "clinic" || h === "hospital" || h === "clinic") return "ho";
   return "au";
 }
-const SHOP = { bakery: "Boulangerie", pastry: "Pâtisserie", butcher: "Boucherie", greengrocer: "Primeur", supermarket: "Supermarché", convenience: "Supérette", cheese: "Fromagerie", seafood: "Poissonnerie", deli: "Traiteur", wine: "Cave à vin", chocolate: "Chocolaterie" };
-const shopSub = (x) => x === "bakery" || x === "pastry" ? "Boulangeries" : x === "butcher" ? "Boucheries" : x === "greengrocer" ? "Primeurs" : x === "supermarket" || x === "convenience" ? "Supermarchés" : "Autres";
+const F = "Épicerie fine & caves", G = "Garages & auto", M = "Mode", B = "Coiffure & beauté", H = "Maison & bricolage", T = "High-tech", L = "Loisirs", V = "Services";
+// tag OSM : [type affiché, sous-catégorie]
+const SHOP = {
+  bakery: ["Boulangerie", "Boulangeries"], pastry: ["Pâtisserie", "Boulangeries"], butcher: ["Boucherie", "Boucheries"], seafood: ["Poissonnerie", "Poissonneries"],
+  greengrocer: ["Primeur", "Primeurs"], supermarket: ["Supermarché", "Supermarchés"], convenience: ["Supérette", "Supermarchés"],
+  cheese: ["Fromagerie", F], wine: ["Cave à vin", F], alcohol: ["Caviste", F], beverages: ["Boissons", F], deli: ["Traiteur", F], chocolate: ["Chocolaterie", F], confectionery: ["Confiserie", F], tea: ["Boutique de thé", F], coffee: ["Boutique de café", F],
+  car_repair: ["Garage", G], car: ["Concession automobile", G], tyres: ["Pneus", G], car_parts: ["Pièces auto", G], motorcycle: ["Moto", G],
+  clothes: ["Vêtements", M], shoes: ["Chaussures", M], bag: ["Maroquinerie", M], jewelry: ["Bijouterie", M], boutique: ["Boutique", M], fashion_accessories: ["Accessoires", M],
+  hairdresser: ["Coiffeur", B], barber: ["Barbier", B], beauty: ["Institut de beauté", B], cosmetics: ["Cosmétiques", B], perfumery: ["Parfumerie", B],
+  doityourself: ["Bricolage", H], hardware: ["Quincaillerie", H], furniture: ["Meubles", H], houseware: ["Arts de la table", H], garden_centre: ["Jardinerie", H], interior_decoration: ["Décoration", H], kitchen: ["Cuisines", H], bed: ["Literie", H],
+  electronics: ["Électronique", T], computer: ["Informatique", T], mobile_phone: ["Téléphonie", T], hifi: ["Hi-fi", T], video_games: ["Jeux vidéo", T],
+  florist: ["Fleuriste", "Fleuristes"],
+  books: ["Librairie", L], stationery: ["Papeterie", L], toys: ["Jouets", L], games: ["Jeux", L], sports: ["Sport", L], bicycle: ["Vélos", L], music: ["Musique", L], musical_instrument: ["Instruments", L], art: ["Art", L], gift: ["Cadeaux", L],
+  dry_cleaning: ["Pressing", V], laundry: ["Laverie", V], optician: ["Opticien", V], pet: ["Animalerie", V], tobacco: ["Tabac", V], locksmith: ["Serrurier", V], travel_agency: ["Agence de voyage", V],
+};
 const inn = (v, list) => list.includes(v);
 
 // parts : filtres Overpass ; match : même règle côté JavaScript ; ty : type affiché ; k : icône ; s : sous-catégorie
 const CATS = {
-  shop: { parts: ['["shop"~"^(bakery|pastry|butcher|greengrocer|supermarket|convenience|cheese|seafood|deli|wine|chocolate)$"]'],
-    match: (t) => inn(t.shop, Object.keys(SHOP)), ty: (t) => SHOP[t.shop] || "Commerce", k: (t) => t.shop, s: (t) => shopSub(t.shop) },
-  resto: { parts: ['["amenity"="restaurant"]'], match: (t) => t.amenity === "restaurant", ty: () => "Restaurant", k: () => "resto" },
+  shop: { parts: ['["shop"~"^(' + Object.keys(SHOP).join("|") + ')$"]'],
+    match: (t) => Object.prototype.hasOwnProperty.call(SHOP, t.shop), ty: (t) => SHOP[t.shop][0], k: (t) => t.shop, s: (t) => SHOP[t.shop][1] },
+  resto: { parts: ['["amenity"~"^(restaurant|fast_food)$"]'], match: (t) => inn(t.amenity, ["restaurant", "fast_food"]),
+    ty: (t) => (t.amenity === "fast_food" ? "Fast-food" : "Restaurant"), k: (t) => (t.amenity === "fast_food" ? "fastfood" : "resto"), s: (t) => (t.amenity === "fast_food" ? "Fast-foods" : "Restaurants") },
   bars: { parts: ['["amenity"~"^(bar|pub)$"]'], match: (t) => inn(t.amenity, ["bar", "pub"]), ty: () => "Bar", k: (t) => t.amenity },
   club: { parts: ['["amenity"="nightclub"]'], match: (t) => t.amenity === "nightclub", ty: () => "Boîte de nuit", k: () => "club" },
   culture: { parts: ['["amenity"~"^(cinema|theatre|arts_centre)$"]', '["tourism"~"^(museum|gallery)$"]'],
