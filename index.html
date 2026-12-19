@@ -98,6 +98,7 @@ nav button{color:rgba(255,255,255,.82)}nav button[aria-current=page]{color:#fff;
 #splash{animation:sOut .6s 6s forwards}@keyframes sOut{to{opacity:0;visibility:hidden}}
 .ico{width:30px;height:30px;border-radius:50%;background:#fff;border:3px solid #8E8E93;display:grid;place-items:center;font-size:16px;line-height:1;box-shadow:0 2px 6px rgba(0,0,0,.35)}.ico.sq{border-radius:7px;color:#fff;border:2px solid #fff;font:800 17px/1 -apple-system,sans-serif}
 .marker-cluster{background:rgba(10,102,214,.35);border-radius:50%;width:40px;height:40px}.marker-cluster div{width:34px;height:34px;margin:3px;border-radius:50%;background:#0A66D6;color:#fff;font:700 13px/34px -apple-system,sans-serif;text-align:center}.marker-cluster span{line-height:34px}
+.mic{width:100%;font-size:18px;padding:16px;margin-bottom:6px}.micon{background:#D70015!important;color:#fff;animation:micp 1.2s infinite}@keyframes micp{0%{box-shadow:0 0 0 0 rgba(215,0,21,.5)}100%{box-shadow:0 0 0 18px rgba(215,0,21,0)}}
 </style>
 </head>
 <body>
@@ -263,7 +264,7 @@ else{icon=L.divIcon({className:"lpin",html:'<i style="background:'+p.c+(sel?';ou
 L.marker(c,{icon:icon,title:p.t,keyboard:true}).addTo(m).on("click",function(){S.sel=p.k;render()})});
 if(!v&&pts.length>1)m.fitBounds(pts,{padding:[30,30],maxZoom:15});
 m.on("moveend",function(){var c=m.getCenter();VIEWS[d.id]={c:[c.lat,c.lng],z:m.getZoom()}});
-if(d.id==="lmtbm")tbmMap(m);if(d.id==="lmsante")saMap(m);if(d.id.indexOf("lmo_")===0)ovMap(d.id.slice(4),m);if(d.id==="lmfuel")fuMap(m);LMAPS.push(m)})}
+if(d.id==="lmtbm")tbmMap(m);if(d.id==="lmsante")saMap(m);if(d.id.indexOf("lmo_")===0)ovMap(d.id.slice(4),m);if(d.id==="lmas")assistMap(m);if(d.id==="lmfuel")fuMap(m);LMAPS.push(m)})}
 var TBMK="opendata-bordeaux-metropole-flux-gtfs-rt",TBMB="https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux";
 var TB={mode:"Tout",lineList:[],ln:{},line:"",fit:false,stops:null,state:"idle",sel:null,pas:null,perr:"",at:0,err:"",timer:null,map:null,mk:null};
 function tTxt(x){if(x==null)return"";if(Array.isArray(x))return tTxt(x[0]);if(typeof x==="object")return tTxt(x.value!=null?x.value:x.Value);return String(x)}
@@ -828,11 +829,12 @@ function assistFilter(p){return assistBase(p.k,p,true).sort(function(a,b){return
 function assistFinish(){var p=AS.p,res=[],byName=function(a,b){return a.name.localeCompare(b.name,"fr")};AS.note="";AS.msg="";AS.stops=[];var tk=p.toks||[];
 if(p.k){var base=assistBase(p.k,p,true);if(tk.length){res=assistScored(base,tk);if(!res.length){res=assistScored(assistAll(p),tk);if(res.length)AS.note="Rien dans cette catégorie pour « "+tk.join(" ")+" », voici ce que j’ai trouvé dans toute l’app.";else{res=base.sort(byName);AS.note="Je n’ai pas trouvé « "+tk.join(" ")+" », voici toute la catégorie."}}}else res=base.sort(byName)}
 else{res=assistScored(assistAll(p),tk);AS.stops=assistStopsFor(tk)}
-AS.res=res;if(!res.length&&!AS.stops.length)AS.msg="Je n’ai rien trouvé pour « "+tk.join(" ")+" » dans les données de l’app. Essaie un autre nom ou une catégorie (restaurant, pharmacie, parking…).";render()}
+AS.res=res;if(!res.length&&!AS.stops.length){AS.msg="Je n’ai rien trouvé pour « "+tk.join(" ")+" » dans les données de l’app. Essaie un autre nom ou une catégorie (restaurant, pharmacie, parking…).";assistSay(AS.msg);render();return}
+AS.show={q:AS.q,res:res.slice(0,60),stops:AS.stops.slice()};var n=res.length+AS.stops.length;assistSay("J’ai trouvé "+n+" résultat"+(n>1?"s":"")+". Je t’affiche la carte.");S.tab="map";VIEWS={};render()}
 function assistGo(){var p=assistParse(AS.q);AS.p=p;AS.res=null;AS.msg="";
-if(p.go==="jobs"){S.tab="jobs";render();return}
-if(p.go==="fuel"){S.tab="trans";S.ts="Carburants";render();return}
-if(p.go==="lines"){S.tab="trans";S.ts="Lignes";TB.mode=p.mode;TB.line="";TB.wname="";TB.pre=p.pre||"";AS.wantLine=p.line||"";AS.tries=0;render();if(p.line||p.pre)assistApplyLine();return}
+if(p.go==="jobs"){assistSay("J’ouvre la page emploi.");S.tab="jobs";render();return}
+if(p.go==="fuel"){assistSay("J’ouvre les prix des carburants.");S.tab="trans";S.ts="Carburants";render();return}
+if(p.go==="lines"){assistSay("J’ouvre les lignes.");S.tab="trans";S.ts="Lignes";TB.mode=p.mode;TB.line="";TB.wname="";TB.pre=p.pre||"";AS.wantLine=p.line||"";AS.tries=0;render();if(p.line||p.pre)assistApplyLine();return}
 p.toks=p.k?assistTokens(AS.q).filter(function(w){return p.terms.indexOf(w)>-1}):assistTokens(AS.q);
 if(!p.k&&!p.toks.length){AS.res=[];AS.msg="Je n’ai pas compris ce que tu cherches. Essaie par exemple : « pharmacie ouverte à Pessac », « McDo » ou « boulangerie à Mérignac ».";render();return}
 if(p.k==="resto"&&p.sub==="Fast-foods"){var fw=tNorm(AS.q).match(/burger|kebab|tacos/);if(fw&&p.toks.indexOf(fw[0])<0)p.toks.push(fw[0])}
@@ -841,14 +843,17 @@ function assistWait(){var done=AS.keys.every(function(k){return OV[k].state==="o
 function assistCard(it){var k=it._k||AS.p.k,o=OV[k],st=o.hrs?ohState(it.h):null,lab=(MK.filter(function(x){return x[0]===k})[0]||[0,""])[1];return'<div class="c"><b>'+esc(it.name)+'</b><div class="meta">'+(lab&&(AS.p.glob||AS.note)?esc(lab)+" · ":"")+esc(it.ty)+(it.ad||it.v?" · "+esc([it.ad,it.v].filter(Boolean).join(" · ")):"")+'</div>'+(o.hrs?'<div class="meta" style="margin-top:4px"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:'+(st?(st.o?"#12805A":"#D70015"):"#8E8E93")+'"></span>'+esc(st?st.s:"Horaires non renseignés")+'</div>':"")+'<div class="row" style="margin-top:10px;gap:8px"><button class="btn alt" data-asmap="'+k+'|'+esc(it.id)+'">Voir sur la carte</button>'+(it.tel?'<a class="btn alt" style="text-decoration:none" href="tel:'+esc(String(it.tel).replace(/ /g,""))+'">Appeler</a>':"")+'</div></div>'}
 function assistStopCard(i){var st=TB.stops[i];return'<div class="c"><b>'+esc(st.name)+'</b><div class="meta">Arrêt TBM</div><div class="row" style="margin-top:10px"><button class="btn alt" data-asstop="'+i+'">Voir les passages</button></div></div>'}
 function assistView(){var ex=["Pharmacie ouverte à Pessac","Boulangerie à Mérignac","Fast-food à Bordeaux","Parking relais","Poissonnerie","Garage à Talence","Bornes de recharge à Bègles","Offres d’emploi en CDI","Arrêt de tram"];
-var h=banner("Assistant","Dis ce que tu cherches : je cherche dans les données de l’app","",1)+'<div class="c form"><label>Que cherches-tu ?<input id="asi" placeholder="Ex : pharmacie ouverte à Pessac" value="'+esc(AS.q)+'" autocomplete="off"></label><button class="btn" data-asgo="1">Chercher</button><div class="chips" style="margin:10px 0 0">'+ex.map(function(x){return'<button class="chip" data-asq="'+esc(x)+'">'+esc(x)+'</button>'}).join("")+'</div></div>';
+var h=banner("Assistant","Dis ce que tu cherches : je cherche dans les données de l’app","",1)+'<div class="c form"><button class="btn mic'+(VO.on?" micon":"")+'" data-asmic="1" aria-label="Parler à l’assistant">'+(VO.on?"⏹ J’écoute… touche pour arrêter":"🎤 Parler")+'</button>'+(AS.vmsg?'<div class="meta" style="margin:6px 0">'+esc(AS.vmsg)+'</div>':"")+'<label>Ou écris ce que tu cherches<input id="asi" placeholder="Ex : pharmacie ouverte à Pessac" value="'+esc(AS.q)+'" autocomplete="off"></label><button class="btn" data-asgo="1">Chercher</button><label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" data-asspeak="1"'+(VO.speak?" checked":"")+'> Réponses parlées</label><div class="chips" style="margin:10px 0 0">'+ex.map(function(x){return'<button class="chip" data-asq="'+esc(x)+'">'+esc(x)+'</button>'}).join("")+'</div></div>';
 if(AS.p&&AS.p.k&&AS.res===null)h+='<div class="c"><b>Recherche en cours…</b></div>';
 else if(AS.res){h+=(AS.msg?'<div class="c"><div class="meta">'+esc(AS.msg)+'</div></div>':'<div class="meta" style="margin:8px 4px">'+(AS.note?esc(AS.note)+" ":"")+AS.res.length+" résultat"+(AS.res.length>1?"s":"")+(AS.res.length>12?" (les 12 premiers)":"")+'</div>')+AS.res.slice(0,12).map(assistCard).join("")+(AS.stops||[]).map(assistStopCard).join("")}
-return h+'<p class="note">Cet assistant n’est pas une intelligence artificielle : il comprend des mots-clés (catégorie, ville, « ouvert »). Ta question n’est ni envoyée ni enregistrée.</p>'}
+return h+'<p class="note">Cet assistant n’est pas une intelligence artificielle : il comprend des mots-clés (catégorie, enseigne, ville, « ouvert »). Le Coin n’envoie ni n’enregistre ta question. Pour la dictée vocale, c’est ton navigateur (Safari, Chrome) qui transforme la voix en texte : selon ton appareil, l’audio peut être traité par Apple ou Google.</p>'}
 function aiView(){return assistView()}
-document.addEventListener("click",function(e){var t=e.target.closest?e.target.closest("[data-asq],[data-asgo],[data-asmap],[data-asstop]"):null;if(!t)return;var d=t.dataset;
+document.addEventListener("click",function(e){var t=e.target.closest?e.target.closest("[data-asq],[data-asgo],[data-asmap],[data-asstop],[data-asmic],[data-asclear],[data-asspeak]"):null;if(!t)return;var d=t.dataset;
 if(d.asq!==undefined){AS.q=d.asq;assistGo()}
 else if(d.asgo!==undefined){var i=$("#asi");AS.q=i&&i.value?i.value:AS.q;assistGo()}
+else if(d.asmic!==undefined){if(VO.on)voiceStop();else voiceStart()}
+else if(d.asclear!==undefined){AS.show=null;render()}
+else if(d.asspeak!==undefined){VO.speak=!VO.speak;if(!VO.speak&&window.speechSynthesis)speechSynthesis.cancel()}
 else if(d.asstop!==undefined){var sp=TB.stops[+d.asstop];if(sp){S.tab="trans";S.ts="Lignes";TB.mode="Tout";TB.line="";TB.wname="";TB.pre=sp.name;AS.wantLine="";AS.tries=0;render();assistApplyLine()}}
 else if(d.asmap!==undefined){var pq=d.asmap.split("|"),it=OV[pq[0]].items.filter(function(x){return String(x.id)===pq[1]})[0];if(it){S.tab="map";S.mk=pq[0];VIEWS["lmo_"+pq[0]]={c:[it.lat,it.lon],z:17};render()}}});
 document.addEventListener("keydown",function(e){if(e.key==="Enter"&&e.target.id==="asi"){AS.q=e.target.value;assistGo()}});
@@ -869,6 +874,29 @@ else if((tout||TB.mode==="Tram")&&TR2.state==="ok"){TR2.rels.forEach(function(x)
 if(useLn&&k){lnRoutes(k).forEach(function(r,i){if(sn&&!isSel(r))return;var c=lnColor(r,i);(r.st||[]).forEach(function(si){var s2=LN2.stops[si];if(!s2)return;if(sn)sel.push([s2[0],s2[1]]);L.circleMarker([s2[0],s2[1]],{renderer:TB.cv,radius:6,weight:3,color:c,fillColor:"#fff",fillOpacity:1}).addTo(TB.grp).bindPopup(function(){return lnPopHtml(s2,r)},{maxWidth:270}).on("click",function(e){TB.popL=e.target;TB.popF=function(){return lnPopHtml(s2,r)};lnPick(s2)})})})}
 TB.stops.forEach(function(s,i){if(!tbmShow(s))return;var on=TB.line&&s.ls.indexOf(TB.line)>-1;if(on)sel.push([s.lat,s.lon]);var tr=sIsTram(s),bt=!!s.bt&&TB.mode==="Bateau";L.circleMarker([s.lat,s.lon],{renderer:TB.cv,radius:on?7:(bt?9:(tr?6:4)),weight:on?3:(tr||bt?3:1),color:on?"#fff":(bt?"#fff":(tr?"#1C1C1E":"#0A66D6")),fillColor:on?"#FFD60A":(bt?"#0A66D6":"#fff"),fillOpacity:TB.line&&!on?0.3:1,opacity:TB.line&&!on?0.3:1}).addTo(TB.grp).bindPopup(function(){return tbmPopHtml(s)},{maxWidth:270}).on("click",function(e){TB.popL=e.target;TB.popF=function(){return tbmPopHtml(s)};tbmPick(i)})});
 TB.selPts=sel;if(TB.fitNext&&sel.length>1){m.fitBounds(sel,{padding:[30,30]});TB.fitNext=false}}
+// ===== Voix : dictée (navigateur) et réponses parlées ; résultats sur la carte principale =====
+var VO={on:false,rec:null,speak:true,final:""};
+AS.show=null;AS.vmsg="";AS.fromVoice=false;
+function assistSay(t){if(!AS.fromVoice||!VO.speak||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;try{var u=new SpeechSynthesisUtterance(t);u.lang="fr-FR";speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function voiceStart(){var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR){AS.vmsg="La dictée n’est pas disponible dans ce navigateur. Utilise le micro 🎤 du clavier de ton téléphone dans le champ ci-dessous.";render();return}
+try{if(window.speechSynthesis&&window.SpeechSynthesisUtterance){speechSynthesis.speak(new SpeechSynthesisUtterance(""))}}catch(e){}
+var r=new SR();r.lang="fr-FR";r.interimResults=true;r.continuous=false;r.maxAlternatives=1;VO.rec=r;VO.on=true;VO.final="";AS.vmsg="Parle maintenant…";
+r.onresult=function(e){var t="";for(var i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;AS.q=t;var inp=$("#asi");if(inp)inp.value=t;if(e.results[e.results.length-1].isFinal)VO.final=t};
+r.onerror=function(e){VO.on=false;VO.final="";AS.vmsg=(e.error==="not-allowed"||e.error==="service-not-allowed")?"Le micro est refusé : autorise-le dans les réglages du navigateur.":e.error==="no-speech"?"Je n’ai rien entendu, réessaie.":e.error==="aborted"?"":"La dictée a échoué ("+e.error+"). Tu peux écrire ta recherche.";render()};
+r.onend=function(){VO.on=false;if(VO.final){var t=VO.final;VO.final="";AS.q=t;AS.fromVoice=true;AS.vmsg="";assistGo()}else{if(AS.vmsg==="Parle maintenant…")AS.vmsg="Je n’ai rien entendu, réessaie.";render()}};
+try{r.start();render()}catch(e){VO.on=false;AS.vmsg="Impossible de démarrer le micro.";render()}}
+function voiceStop(){try{if(VO.rec)VO.rec.stop()}catch(e){}}
+function assistMapView(){var sh=AS.show,n=sh.res.length+sh.stops.length;
+return'<h1>Carte</h1><div class="c"><b>Résultats pour « '+esc(sh.q)+' »</b><div class="meta">'+n+' résultat'+(n>1?"s":"")+' sur la carte. Touche un repère pour voir la fiche.</div><div class="row" style="gap:8px;margin-top:10px"><button class="btn alt" data-tab="ai">‹ Assistant</button><button class="btn alt" data-asclear="1">Toute la carte</button></div></div>'+lmapDiv("lmas",[],true)+'<h2 class="sh">Détail</h2>'+sh.res.slice(0,12).map(function(it){AS.p=AS.p||{};return assistCard(it)}).join("")+sh.stops.map(assistStopCard).join("")}
+function assistMap(m){if(!AS.show||!window.L)return;var g=L.layerGroup().addTo(m),pts=[],first=null;
+AS.show.res.forEach(function(it){var mk=L.marker([it.lat,it.lon],{icon:ovIcon(it._k,it),title:it.name,keyboard:true}).addTo(g).bindPopup(function(){return ovPop(it._k,it)},{maxWidth:270});pts.push([it.lat,it.lon]);if(!first)first=mk});
+AS.show.stops.forEach(function(i){var st=TB.stops&&TB.stops[i];if(!st)return;L.circleMarker([st.lat,st.lon],{radius:9,weight:3,color:"#fff",fillColor:"#0A66D6",fillOpacity:1}).addTo(g).bindPopup(function(){return tbmPopHtml(st)},{maxWidth:270});pts.push([st.lat,st.lon])});
+if(pts.length>1)m.fitBounds(pts,{padding:[30,30],maxZoom:16});else if(pts.length===1){m.setView(pts[0],16);if(first)first.openPopup()}}
+var mapViewBase=mapView;
+mapView=function(){return AS.show?assistMapView():mapViewBase()};
+document.addEventListener("click",function(e){var t=e.target.closest?e.target.closest("[data-tab]"):null;if(t&&t.dataset.tab==="map")AS.show=null},true);
+
 render();
 </script>
 </body>
