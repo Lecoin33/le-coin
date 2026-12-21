@@ -980,7 +980,7 @@ var lineNames=LN2.state==="ok"?lnRoutes("tram").map(function(r){return tNorm(r.s
 var wl=badLine?"":p.line;
 if(cand.length&&wl){var k=KM[p.mode],names={};if(LN2.state==="ok"&&k){lnRoutes(k).forEach(function(r){if(asLineOk(r.s||r.l,wl))(r.st||[]).forEach(function(si){var s2=LN2.stops[si];if(s2)names[asFlat(s2[2])]=1})})}var f=cand.filter(function(i){var s=TB.stops[i];return Object.keys(names).length?names[asFlat(s.name)]:s.ls.length?s.ls.some(function(r){return asLineOk(lname(r),wl)}):true});if(f.length)cand=f}
 if(!cand.length){var lg=toks.slice().sort(function(a,b){return b.length-a.length})[0],sug={},sl=[];TB.stops.forEach(function(s){var nm=asFlat(s.name);if(lg&&nm.indexOf(asFlat(lg))>-1&&!sug[nm]&&sl.length<4){sug[nm]=1;sl.push(s.name)}});AS.answer=null;AS.msg="Je ne trouve pas l’arrêt « "+toks.join(" ")+" »."+(sl.length?" Tu voulais peut-être : "+sl.join(", ")+" ?":" Essaie avec le nom exact de l’arrêt.");assistSay(AS.msg);render();return}
-cand=cand.slice(0,4);var nm0=TB.stops[cand[0]].name,errs=[];AS.busy="Je regarde les passages à "+nm0+"…";render();
+var ph=asFlat(toks.join(" ")),ex=cand.filter(function(i){return asFlat(TB.stops[i].name)===ph});if(ex.length)cand=ex;cand=cand.slice(0,14);var nm0=TB.stops[cand[0]].name,errs=[];AS.busy="Je regarde les passages à "+nm0+"…";render();
 Promise.all(cand.map(function(i){return tbmFetchPass(TB.stops[i].ref).catch(function(e){errs.push(e.message);return null})})).then(function(all){AS.busy="";
 if(all.every(function(x){return x===null})){AS.answer=null;AS.msg="Les passages en direct de TBM sont indisponibles pour le moment"+(errs.length?" ("+errs[0]+")":"")+". Réessaie dans un instant.";assistSay(AS.msg);render();return}
 var seen={},vm=[],va=[];all.forEach(function(l){(l||[]).forEach(function(x){var key=x.line+"|"+x.dest+"|"+x.min;if(seen[key])return;seen[key]=1;if(asModeOk(x.line,p.mode)){va.push(x);if(asLineOk(x.line,wl))vm.push(x)}})});
@@ -990,10 +990,16 @@ var v=vm.length?vm:va,usedAll=!vm.length&&va.length&&!!wl;
 if(!v.length){var other={};all.forEach(function(l){(l||[]).forEach(function(x){other[x.line]=1})});var ol=Object.keys(other);AS.answer={title:"Aucun passage annoncé"+(wl?" pour la ligne "+wl.toUpperCase():"")+" à "+nm0,rows:[(pre||"")+(ol.length?"Lignes annoncées à cet arrêt : "+ol.join(", ")+".":"Il n’y a aucun passage annoncé pour le moment (service terminé ou pas encore commencé ?).")],stop:nm0};assistSay(pre+"Aucun passage annoncé à "+nm0+" pour le moment.");render();return}
 var byDest={},order=[];v.forEach(function(x){var kk=x.line+" → "+x.dest;if(!byDest[kk]){byDest[kk]=[];order.push(kk)}if(byDest[kk].length<3)byDest[kk].push(x)});
 var hh=function(min){return new Date(Date.now()+min*60000).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})},when=function(x){return x.min<=1?"à l’approche":"dans "+x.min+" min (à "+hh(x.min)+")"};
-var multi=!wl,rows=order.slice(0,4).map(function(kk){var x=byDest[kk][0];return(multi?lab.replace("passage","ligne")+" ":"")+(multi?x.line+" ":"")+"direction "+x.dest+" : "+byDest[kk].map(when).join(", puis ")}),first=v[0];
-if(pre)rows.unshift(pre.trim()+(usedAll?"":""));if(usedAll)rows.unshift("Pas de passage annoncé pour la ligne "+wl.toUpperCase()+" : voici les autres lignes à cet arrêt.");
-AS.answer={title:"Prochain "+(multi?(p.mode==="Tram"?"tram":p.mode==="Bus"?"bus":"passage"):lab)+" à "+nm0+" : "+(first.min<=1?"à l’approche":"dans "+first.min+" min")+" ("+(multi?first.line+", ":"")+"direction "+first.dest+")",rows:rows,stop:nm0};
-assistSay(pre+"Le prochain "+(multi?(p.mode==="Tram"?"tram":p.mode==="Bus"?"bus":"passage")+" "+first.line:lab)+" à "+nm0+" part "+(first.min<=1?"dans un instant":"dans "+first.min+" minute"+(first.min>1?"s":""))+", direction "+first.dest+".");render()})}
+var multi=!wl,rows=order.slice(0,multi?8:4).map(function(kk){var x=byDest[kk][0];return(multi?x.line+" ":"")+"direction "+x.dest+" : "+byDest[kk].map(when).join(", puis ")}),first=v[0];
+var kindWord=function(l){var kd=lineKind(l);return kd==="tram"?"tram "+l:kd==="bus"?"bus "+l:kd==="boat"?"bateau "+l:kd==="night"?"bus de nuit "+l:"ligne "+l};
+var perLine={},plOrder=[];v.forEach(function(x){if(!perLine[x.line]){perLine[x.line]=x;plOrder.push(x.line)}});
+var inMin=function(x){return x.min<=1?"à l’approche":"dans "+x.min+" minute"+(x.min>1?"s":"")};
+if(pre)rows.unshift(pre.trim());if(usedAll)rows.unshift("Pas de passage annoncé pour la ligne "+wl.toUpperCase()+" : voici les autres lignes à cet arrêt.");
+if(multi){AS.answer={title:"Prochains passages à "+nm0,rows:plOrder.slice(0,6).map(function(l){var x=perLine[l];return kindWord(l)+" : "+(x.min<=1?"à l’approche":"dans "+x.min+" min (à "+hh(x.min)+")")+", direction "+x.dest}).concat(rows.length?["—"].concat(rows):[]),stop:nm0};
+assistSay(pre+"Prochains passages à "+nm0+" : "+plOrder.slice(0,3).map(function(l){var x=perLine[l];return kindWord(l)+" "+inMin(x)+", direction "+x.dest}).join(" ; ")+".")}
+else{AS.answer={title:"Prochain "+lab+" à "+nm0+" : "+(first.min<=1?"à l’approche":"dans "+first.min+" min")+" (direction "+first.dest+")",rows:rows,stop:nm0};
+assistSay(pre+"Le prochain "+lab+" à "+nm0+" part "+(first.min<=1?"dans un instant":"dans "+first.min+" minute"+(first.min>1?"s":""))+", direction "+first.dest+".")}
+render()})}
 // ----- voix : relance fiable -----
 VO.done=true;VO.interim="";
 function voiceReset(){var r=VO.rec;VO.rec=null;VO.on=false;clearTimeout(VO.tm);clearTimeout(VO.wd);if(r){r.onresult=r.onerror=r.onend=null;try{r.abort()}catch(e){}}}
