@@ -144,7 +144,9 @@ function compact(e, c) {
 }
 
 fs.mkdirSync(OUT, { recursive: true });
-let failed = 0;
+const problems = [];
+let written = 0;
+function problem(msg) { problems.push(msg); console.log("::warning::" + msg); }
 // ---- Lignes TBM (GTFS officiel) : tram, bus de nuit, bateau, scolaire ----
 const GTFS_URL = "https://bdx.mecatran.com/utw/ws/gtfsfeed/static/bordeaux?apiKey=opendata-bordeaux-metropole-flux-gtfs-rt";
 function csvLine(l) {
@@ -242,8 +244,8 @@ try {
   fs.writeFileSync(OUT + "/lines.json", JSON.stringify(lines));
   console.log("  ", lines.routes.length, "lignes (tram, nuit, bateau, scolaire),", lines.stops.length, "arrêts");
 } catch (e) {
-  failed++;
   console.log("  ÉCHEC lignes", e.message);
+  problem("Lignes TBM non copiées : " + e.message);
 }
 // Trois groupes de catégories par zone : des requêtes plus légères, donc moins de refus des serveurs publics.
 const GROUPS = [
@@ -301,8 +303,8 @@ try {
   }).filter((c) => c.rings.length);
   console.log("  ", COMMUNES.length, "communes");
 } catch (e) {
-  failed++;
   console.log("  ÉCHEC communes", e.message, "(les lieux seront copiés sans ville)");
+  problem("Communes non récupérées : les lieux seront sans ville (" + e.message + ")");
 }
 const zones = cells();
 const ORDER = [4, 1, 3, 5, 7, 0, 2, 6, 8]; // le centre d'abord
@@ -359,15 +361,22 @@ for (const [k, m] of Object.entries(store)) {
   try { prevN = JSON.parse(fs.readFileSync(file, "utf8")).items.length; } catch { prevN = 0; }
   if (bad[k] === 0 && items.length > 0) {
     fs.writeFileSync(file, JSON.stringify({ u: today, n: items.length, items }));
+    written++;
     console.log(k, ":", items.length, "lieux");
   } else if (prevN === 0 && items.length > 0) {
     fs.writeFileSync(file, JSON.stringify({ u: today, n: items.length, partial: true, items }));
+    written++;
     console.log(k, ":", items.length, "lieux (copie PARTIELLE : " + bad[k] + " zone(s) manquante(s))");
+    problem(k + " : copie partielle (" + bad[k] + " zone(s) manquante(s))");
   } else {
     console.log(k, ": copie précédente conservée (" + bad[k] + " zone(s) en échec, " + items.length + " lieux reçus)");
-    failed++;
+    problem(k + " : copie précédente conservée (" + bad[k] + " zone(s) en échec)");
   }
 }
-if (todo.length) failed++;
+if (todo.length) problem(todo.length + " zone(s) n'ont pas pu être récupérées auprès des serveurs OpenStreetMap");
 
-if (failed) process.exitCode = 1;
+console.log("\n=== RÉSUMÉ ===");
+console.log(written + " catégorie(s) enregistrée(s).");
+console.log(problems.length ? problems.length + " point(s) d'attention :" : "Tout est copié, rien à signaler.");
+problems.forEach((x) => console.log(" - " + x));
+if (!written) process.exitCode = 1; // rouge seulement si rien n'a pu être enregistré
