@@ -841,7 +841,7 @@ if(p.qual){var cl=(MK.filter(function(x){return x[0]===p.k})[0]||[0,"résultats"
 if(ASAPX&&res.length&&tk.length){AS.note=(AS.note?AS.note+" ":"")+"Pas de résultat exact pour « "+tk.join(" ")+" », voici les plus proches."}
 AS.res=res;if(!res.length&&!AS.stops.length){AS.msg="Je n’ai rien trouvé pour « "+AS.q+" » dans les données de l’app. Essaie un autre nom ou une catégorie (restaurant, pharmacie, parking…).";assistSay(AS.msg);render();return}
 AS.show={q:AS.q,res:res.slice(0,60),stops:AS.stops.slice(),note:p.qual?AS.note:"",link:p.qual?AS.link:null};var n=res.length+AS.stops.length;assistSay((p.qual?"Je n’ai pas "+p.qual[1]+" dans les données de l’app. ":"")+"J’ai trouvé "+n+" résultat"+(n>1?"s":"")+(res.length?" : "+res.slice(0,3).map(function(it){var o=OV[it._k],st=o&&o.hrs?ohState(it.h):null;return it.name+(it.v?" à "+it.v:"")+(st?(st.o?", ouvert":", fermé"):"")}).join(" ; "):"")+". Je t’affiche la carte.");S.tab="map";VIEWS={};render()}
-function assistGo(){var p=assistParse(AS.q);AS.p=p;AS.res=null;AS.msg="";AS.answer=null;AS.busy="";AS.show=null;AS.keys=null;
+function assistGo(){var p=assistParse(AS.q);p.rid=++AS.rid;AS.p=p;AS.res=null;AS.msg="";AS.answer=null;AS.busy="";AS.show=null;AS.keys=null;
 if(assistClock(AS.q))return;
 if(p.go==="jobs"){assistSay("J’ouvre la page emploi.");S.tab="jobs";render();return}
 if(p.go==="fuel"){assistFuel(p);return}
@@ -850,7 +850,7 @@ if(p.go==="lines"){assistSay("J’ouvre les lignes.");S.tab="trans";S.ts="Lignes
 p.toks=p.k?assistTokens(AS.q).filter(function(w){return p.terms.indexOf(w)>-1}):assistTokens(AS.q);
 if(!p.k&&!p.toks.length){AS.res=[];AS.msg="Je n’ai pas compris ce que tu cherches. Essaie par exemple : « pharmacie ouverte à Pessac », « McDo » ou « boulangerie à Mérignac ».";render();return}
 if(p.k==="resto"&&p.sub==="Fast-foods"){var fw=tNorm(AS.q).match(/burger|kebab|tacos/);if(fw&&p.toks.indexOf(fw[0])<0)p.toks.push(fw[0])}
-p.glob=!p.k||p.toks.length>0;AS.keys=p.glob?GLOBK:[p.k];AS.keys.forEach(function(k){var o=OV[k];if(k==="fuelst"){fuelstLoad();return}if(o.state!=="ok"&&!o.sinit)ovInit(k)});if(!p.k)tbmStops();AS.tries=0;render();assistWait()}
+p.glob=!p.k||p.toks.length>0;AS.keys=p.glob?GLOBK:[p.k];AS.keys.forEach(function(k){var o=OV[k];if(k==="fuelst"){fuelstLoad();return}if(o.state!=="ok"&&!o.sinit)ovInit(k)});if(!p.k)tbmStops();render();assistWait(p.rid,0)}
 function assistWait(){var done=AS.keys.every(function(k){return OV[k].state==="ok"});if(done||AS.tries>30){assistFinish();return}AS.tries++;setTimeout(assistWait,500)}
 function assistCard(it){var k=it._k||AS.p.k,o=OV[k],st=o.hrs?ohState(it.h):null,lab=(MK.filter(function(x){return x[0]===k})[0]||[0,""])[1];return'<div class="c"><b>'+esc(it.name)+'</b><div class="meta">'+(lab&&(AS.p.glob||AS.note)?esc(lab)+" · ":"")+esc(it.ty)+(it.ad||it.v?" · "+esc([it.ad,it.v].filter(Boolean).join(" · ")):"")+'</div>'+(o.hrs?'<div class="meta" style="margin-top:4px"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:'+(st?(st.o?"#12805A":"#D70015"):"#8E8E93")+'"></span>'+esc(st?st.s:"Horaires non renseignés")+'</div>':"")+'<div class="row" style="margin-top:10px;gap:8px">'+(k==="fuelst"?"":'<button class="btn alt" data-asmap="'+k+'|'+esc(it.id)+'">Voir sur la carte</button>')+gAvis(k,it,true)+(it.tel?'<a class="btn alt" style="text-decoration:none" href="tel:'+esc(String(it.tel).replace(/ /g,""))+'">Appeler</a>':"")+'</div></div>'}
 function assistStopCard(i){var st=TB.stops[i];return'<div class="c"><b>'+esc(st.name)+'</b><div class="meta">Arrêt TBM</div><div class="row" style="margin-top:10px"><button class="btn alt" data-asstop="'+i+'">Voir les passages</button></div></div>'}
@@ -917,12 +917,12 @@ function assistTransit(p){AS.res=null;AS.msg="";AS.busy="Je regarde les passages
 function assistTransitWait(p){var ready=TB.stops&&TB.ln&&Object.keys(TB.ln).length&&(LN2.state==="ok"||LN2.state==="none");if(!ready&&AS.tries++<30){setTimeout(function(){assistTransitWait(p)},500);return}assistTransitRun(p)}
 function asLineOk(name,tgt){if(!tgt)return true;var nm=tNorm(name).replace(/\s/g,""),sh=tNorm(name).replace(/^(tram|lianes?|corol|bus|ligne)\s*/,"").replace(/\s/g,"");return nm===tgt||sh===tgt}
 function asModeOk(name,mode){if(!mode||mode==="Tout")return true;var k=lineKind(name);return mode==="Tram"?k==="tram":mode==="Bus"?k==="bus":mode==="Bateau"?k==="boat":mode==="Bus de nuit"?k==="night":mode==="Scolaire"?k==="school":true}
-function assistTransitRun(p){AS.busy="";var toks=p.stk,cand=[];
+function assistTransitRun(p){if(p.rid!==AS.rid)return;AS.busy="";var toks=p.stk,cand=[];
 if(TB.stops)TB.stops.forEach(function(s,i){var nm=asFlat(s.name);if(toks.every(function(t){return nm.indexOf(asFlat(t))>-1}))cand.push(i)});
 if(cand.length&&p.line){var k=KM[p.mode],names={};if(LN2.state==="ok"&&k){lnRoutes(k).forEach(function(r){if(asLineOk(r.s||r.l,p.line))(r.st||[]).forEach(function(si){var s2=LN2.stops[si];if(s2)names[asFlat(s2[2])]=1})})}var f=cand.filter(function(i){var s=TB.stops[i];return Object.keys(names).length?names[asFlat(s.name)]:s.ls.length?s.ls.some(function(r){return asLineOk(lname(r),p.line)}):true});if(f.length)cand=f}
 if(!cand.length){AS.answer=null;AS.msg="Je ne trouve pas l’arrêt « "+toks.join(" ")+" »"+(p.line?" sur la ligne "+p.line.toUpperCase():"")+". Essaie avec le nom exact de l’arrêt.";assistSay(AS.msg);render();return}
 cand=cand.slice(0,4);var nm0=TB.stops[cand[0]].name;AS.busy="Je regarde les passages à "+nm0+"…";render();
-Promise.all(cand.map(function(i){return tbmFetchPass(TB.stops[i].ref).catch(function(){return null})})).then(function(all){AS.busy="";
+Promise.all(cand.map(function(i){return tbmFetchPass(TB.stops[i].ref).catch(function(){return null})})).then(function(all){if(p.rid!==AS.rid)return;AS.busy="";
 if(all.every(function(x){return x===null})){AS.answer=null;AS.msg="Les passages en direct sont indisponibles pour le moment.";assistSay(AS.msg);render();return}
 var v=[],seen={};all.forEach(function(l){(l||[]).forEach(function(x){var key=x.line+"|"+x.dest+"|"+x.min;if(asLineOk(x.line,p.line)&&asModeOk(x.line,p.mode)&&!seen[key]){seen[key]=1;v.push(x)}})});v.sort(function(a,b){return a.min-b.min});
 var lab=(p.mode==="Tram"?"tram ":p.mode==="Bus"?"bus ":p.mode==="Bateau"?"bateau ":"ligne ")+(p.line?p.line.toUpperCase():"");
@@ -964,7 +964,7 @@ function assistFuel(p){AS.busy="Je regarde les prix des carburants…";AS.tries=
 function assistFuelWait(p){if(FU.state==="loading"&&AS.tries++<40){setTimeout(function(){assistFuelWait(p)},500);return}if(FU.state==="ok"&&!FU.items.some(function(x){return x.name||x.brand})&&AS.tries++<46){setTimeout(function(){assistFuelWait(p)},500);return}assistFuelRun(p)}
 function cityNice(v){var f=asFlat(v),m=METROC.filter(function(c){return asFlat(c)===f})[0];return m||fuTitle(v)}
 function sayPrice(v){var e=Math.floor(v),c=Math.round((v-e)*100);return e+" euro"+(c?" "+c:"")}
-function assistFuelRun(p){AS.busy="";var n=tNorm(AS.q);
+function assistFuelRun(p){if(p.rid!==AS.rid)return;AS.busy="";var n=tNorm(AS.q);
 if(FU.state!=="ok"){AS.msg="Les prix des carburants sont indisponibles pour le moment"+(FU.err?" ("+FU.err+")":"")+".";assistSay(AS.msg);render();return}
 var keys=/gazole|gasoil|diesel/.test(n)?["gazole"]:/sp ?98|\b98\b/.test(n)?["sp98"]:/sp ?95|e10|\b95\b/.test(n)?["e10"]:["e10","sp98","gazole"];
 var cn=p.city?fuNorm(p.city):"",rows=[],say=[],best=null;
@@ -973,7 +973,7 @@ if(!rows.length){AS.msg="Je ne trouve pas de prix de carburant"+(p.city?" à "+p
 AS.answer={title:"Carburant le moins cher"+(p.city?" à "+p.city:" de la métropole"),rows:rows,go:"fuel",fuel:best.k};assistSay("Le moins cher : "+say.join(" ; ")+".");render()}
 // ----- horaires : plus robuste -----
 function assistTransitWait(p){var ready=TB.stops&&(LN2.state==="ok"||LN2.state==="none");if(!ready&&AS.tries++<24){setTimeout(function(){assistTransitWait(p)},500);return}assistTransitRun(p)}
-function assistTransitRun(p){AS.busy="";var toks=p.stk,cand=[];
+function assistTransitRun(p){if(p.rid!==AS.rid)return;AS.busy="";var toks=p.stk,cand=[];
 if(!TB.stops){AS.msg="Les arrêts TBM ne sont pas encore chargés. Réessaie dans un instant.";assistSay(AS.msg);render();return}
 TB.stops.forEach(function(s,i){var nm=asFlat(s.name);if(toks.every(function(t){return nm.indexOf(asFlat(t))>-1}))cand.push(i)});
 var lineNames=LN2.state==="ok"?lnRoutes("tram").map(function(r){return tNorm(r.s||r.l)}):["a","b","c","d"],badLine=p.mode==="Tram"&&p.line&&lineNames.indexOf(p.line)<0;
@@ -981,7 +981,7 @@ var wl=badLine?"":p.line;
 if(cand.length&&wl){var k=KM[p.mode],names={};if(LN2.state==="ok"&&k){lnRoutes(k).forEach(function(r){if(asLineOk(r.s||r.l,wl))(r.st||[]).forEach(function(si){var s2=LN2.stops[si];if(s2)names[asFlat(s2[2])]=1})})}var f=cand.filter(function(i){var s=TB.stops[i];return Object.keys(names).length?names[asFlat(s.name)]:s.ls.length?s.ls.some(function(r){return asLineOk(lname(r),wl)}):true});if(f.length)cand=f}
 if(!cand.length){var lg=toks.slice().sort(function(a,b){return b.length-a.length})[0],sug={},sl=[];TB.stops.forEach(function(s){var nm=asFlat(s.name);if(lg&&nm.indexOf(asFlat(lg))>-1&&!sug[nm]&&sl.length<4){sug[nm]=1;sl.push(s.name)}});AS.answer=null;AS.msg="Je ne trouve pas l’arrêt « "+toks.join(" ")+" »."+(sl.length?" Tu voulais peut-être : "+sl.join(", ")+" ?":" Essaie avec le nom exact de l’arrêt.");assistSay(AS.msg);render();return}
 var ph=asFlat(toks.join(" ")),ex=cand.filter(function(i){return asFlat(TB.stops[i].name)===ph});if(ex.length)cand=ex;cand=cand.slice(0,14);var nm0=TB.stops[cand[0]].name,errs=[];AS.busy="Je regarde les passages à "+nm0+"…";render();
-Promise.all(cand.map(function(i){return tbmFetchPass(TB.stops[i].ref).catch(function(e){errs.push(e.message);return null})})).then(function(all){AS.busy="";
+Promise.all(cand.map(function(i){return tbmFetchPass(TB.stops[i].ref).catch(function(e){errs.push(e.message);return null})})).then(function(all){if(p.rid!==AS.rid)return;AS.busy="";
 if(all.every(function(x){return x===null})){AS.answer=null;AS.msg="Les passages en direct de TBM sont indisponibles pour le moment"+(errs.length?" ("+errs[0]+")":"")+". Réessaie dans un instant.";assistSay(AS.msg);render();return}
 var seen={},vm=[],va=[];all.forEach(function(l){(l||[]).forEach(function(x){var key=x.line+"|"+x.dest+"|"+x.min;if(seen[key])return;seen[key]=1;if(asModeOk(x.line,p.mode)){va.push(x);if(asLineOk(x.line,wl))vm.push(x)}})});
 va.sort(function(a,b){return a.min-b.min});vm.sort(function(a,b){return a.min-b.min});
@@ -1016,6 +1016,18 @@ try{r.start();render()}catch(e){VO.on=false;VO.done=true;AS.vmsg="Impossible de 
 function voiceStop(){try{if(VO.rec)VO.rec.stop()}catch(e){}clearTimeout(VO.tm);VO.tm=setTimeout(voiceFinish,1000)}
 EMO.dog_park="🐕";
 
+// ===== Une seule demande à la fois : une ancienne demande ne peut plus écraser la nouvelle =====
+AS.rid=0;
+function assistWait(rid,t){rid=rid||AS.rid;t=t||0;if(rid!==AS.rid)return;var done=(AS.keys||[]).every(function(k){return OV[k].state==="ok"});if(done||t>30){assistFinish();return}setTimeout(function(){assistWait(rid,t+1)},500)}
+function assistTransit(p){AS.res=null;AS.msg="";AS.busy="Je regarde les passages…";tbmStops();lnLoad();render();assistTransitWait(p,0)}
+function assistTransitWait(p,t){if(p.rid!==AS.rid)return;t=t||0;var ready=TB.stops&&(LN2.state==="ok"||LN2.state==="none");if(!ready&&t<24){setTimeout(function(){assistTransitWait(p,t+1)},500);return}assistTransitRun(p)}
+function assistFuel(p){AS.busy="Je regarde les prix des carburants…";if(FU.state==="idle"&&window.L)fuLoad(L.latLngBounds(DEFB));render();assistFuelWait(p,0)}
+function assistFuelWait(p,t){if(p.rid!==AS.rid)return;t=t||0;if(FU.state==="loading"&&t<40){setTimeout(function(){assistFuelWait(p,t+1)},500);return}if(FU.state==="ok"&&!FU.items.some(function(x){return x.name||x.brand})&&t<46){setTimeout(function(){assistFuelWait(p,t+1)},500);return}assistFuelRun(p)}
+function assistApplyLine(rid,t){rid=rid||AS.rid;t=t||0;if(rid!==AS.rid)return;var ready=TB.stops&&(LN2.state==="ok"||LN2.state==="none");if(!ready){if(t<40)setTimeout(function(){assistApplyLine(rid,t+1)},500);return}
+var tgt=AS.wantLine;if(tgt){var ref="";if(TB.ln)Object.keys(TB.ln).forEach(function(r){var nm=tNorm(lname(r)).replace(/\s/g,""),sh=tNorm(lname(r)).replace(/^(tram|lianes?|corol|bus|ligne)\s*/,"").replace(/\s/g,"");if(!ref&&(nm===tgt||sh===tgt))ref=r});TB.line=ref;TB.wname=ref?"":tgt.toUpperCase();TB.fitNext=true}
+AS.wantLine="";render();if(TB.pre){setTimeout(function(){tbmSearch(TB.pre);TB.pre=""},300)}}
+var voiceStartBase=voiceStart;
+voiceStart=function(){AS.rid++;voiceStartBase()};
 render();
 </script>
 </body>
