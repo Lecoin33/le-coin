@@ -864,9 +864,9 @@ return h+'<p class="note">Cet assistant n’est pas une intelligence artificiell
 function aiView(){return assistView()}
 document.addEventListener("click",function(e){var t=e.target.closest?e.target.closest("[data-asq],[data-asgo],[data-asmap],[data-asstop],[data-asmic],[data-asclear],[data-asspeak],[data-asans]"):null;if(!t)return;var d=t.dataset;
 if(d.asq!==undefined){AS.q=d.asq;assistGo()}
-else if(d.asgo!==undefined){var i=$("#asi");AS.q=i&&i.value?i.value:AS.q;assistGo()}
+else if(d.asgo!==undefined){var i=$("#asi");AS.q=i&&i.value?i.value:AS.q;voiceKill();VO.on=false;VO.sent=true;VO.gen++;AS.fromVoice=false;assistGo()}
 else if(d.asans!==undefined){if(AS.answer&&AS.answer.go==="fuel"){FU.fuel=AS.answer.fuel||FU.fuel;FU.ev=false;S.tab="trans";S.ts="Carburants";render();return}var pa=AS.p;if(pa){S.tab="trans";S.ts="Lignes";TB.mode=pa.mode;TB.line="";TB.wname="";TB.pre=AS.answer?AS.answer.stop:"";AS.wantLine=pa.line||"";AS.tries=0;render();assistApplyLine()}}
-else if(d.asmic!==undefined){if(VO.on)voiceStop();else voiceStart()}
+else if(d.asmic!==undefined){if(VO.on&&VO.cur)voiceStop();else voiceStart()}
 else if(d.asclear!==undefined){AS.show=null;render()}
 else if(d.asspeak!==undefined){VO.speak=!VO.speak;if(!VO.speak&&window.speechSynthesis)speechSynthesis.cancel()}
 else if(d.asstop!==undefined){var sp=TB.stops[+d.asstop];if(sp){S.tab="trans";S.ts="Lignes";TB.mode="Tout";TB.line="";TB.wname="";TB.pre=sp.name;AS.wantLine="";AS.tries=0;render();assistApplyLine()}}
@@ -1029,23 +1029,25 @@ var tgt=AS.wantLine;if(tgt){var ref="";if(TB.ln)Object.keys(TB.ln).forEach(funct
 AS.wantLine="";render();if(TB.pre){setTimeout(function(){tbmSearch(TB.pre);TB.pre=""},300)}}
 var voiceStartBase=voiceStart;
 voiceStart=function(){AS.rid++;voiceStartBase()};
-// ===== Voix : une seule reconnaissance réutilisée, micro libéré avant chaque écoute =====
-VO.sr=null;VO.running=false;VO.pending=false;
-function voiceInit(){if(VO.sr)return VO.sr;var SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return null;var r=new SR();r.lang="fr-FR";r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
-r.onresult=function(e){if(!VO.on)return;var t="";for(var i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;AS.q=t;VO.interim=t;var inp=$("#asi");if(inp)inp.value=t;if(e.results[e.results.length-1].isFinal){VO.final=t;try{r.stop()}catch(x){}clearTimeout(VO.tm);VO.tm=setTimeout(voiceFinish,900)}};
-r.onerror=function(e){VO.running=false;if(e.error==="aborted")return;if(e.error==="not-allowed"||e.error==="service-not-allowed"){VO.done=true;VO.on=false;AS.vmsg="Le micro est refusé : autorise-le dans les réglages du navigateur.";render();return}if(e.error==="no-speech"){voiceFinish();return}VO.done=true;VO.on=false;AS.vmsg="La dictée a échoué ("+e.error+"). Tu peux écrire ta recherche.";render()};
-r.onend=function(){VO.running=false;if(VO.pending){VO.pending=false;voiceBegin();return}voiceFinish()};
-VO.sr=r;return r}
-function voiceBegin(){var r=VO.sr;if(!r)return;VO.on=true;VO.done=false;VO.final="";VO.interim="";AS.vmsg="Parle maintenant…";AS.answer=null;AS.msg="";clearTimeout(VO.wd);VO.wd=setTimeout(function(){if(VO.on)voiceStop()},15000);
-try{r.start();VO.running=true;render()}catch(e){VO.running=false;VO.on=false;VO.done=true;AS.vmsg="Impossible de démarrer le micro. Réessaie.";render()}}
-function voiceStart(){var r=voiceInit();if(!r){AS.vmsg="La dictée n’est pas disponible dans ce navigateur. Utilise le micro 🎤 du clavier de ton téléphone dans le champ ci-dessous.";render();return}
-try{if(window.speechSynthesis){speechSynthesis.cancel()}}catch(e){}
-AS.rid++;VO.on=true;VO.done=false;AS.vmsg="Je prépare le micro…";render();clearTimeout(VO.tm2);
-if(VO.running){VO.pending=true;try{r.abort()}catch(e){}VO.tm2=setTimeout(function(){if(VO.pending){VO.pending=false;VO.running=false;voiceBegin()}},700);return}
-VO.tm2=setTimeout(voiceBegin,300)}
-function voiceStop(){try{if(VO.sr)VO.sr.stop()}catch(e){}clearTimeout(VO.tm);VO.tm=setTimeout(voiceFinish,1000)}
-function voiceFinish(){if(VO.done)return;VO.done=true;clearTimeout(VO.tm);clearTimeout(VO.wd);VO.on=false;var t=String(VO.final||VO.interim||"").trim();VO.final="";VO.interim="";if(t){AS.q=t;AS.fromVoice=true;AS.vmsg="";assistGo()}else{AS.vmsg="Je n’ai rien entendu, réessaie.";render()}}
-voiceStart=voiceStart;
+// ===== Voix v3 : une écoute neuve à chaque appui, un seul état, la dictée part toute seule =====
+VO.gen=0;VO.cur=null;VO.sent=false;
+function voiceKill(){var r=VO.cur;VO.cur=null;clearTimeout(VO.tm);clearTimeout(VO.wd);if(r){r.onresult=r.onerror=r.onend=r.onstart=null;try{r.abort()}catch(e){}}}
+function voiceSend(g){if(g!==VO.gen||VO.sent)return;VO.sent=true;var t=String(VO.final||VO.interim||"").trim();voiceKill();VO.on=false;VO.final="";VO.interim="";
+if(t){AS.q=t;AS.fromVoice=true;AS.vmsg="";assistGo()}else{AS.vmsg="Je n’ai rien entendu : appuie sur « Parler » et réessaie.";render()}}
+function voiceStart(){var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR){AS.vmsg="La dictée n’est pas disponible dans ce navigateur. Utilise le micro 🎤 du clavier de ton téléphone dans le champ ci-dessous.";render();return}
+try{if(window.speechSynthesis)speechSynthesis.cancel()}catch(e){}
+voiceKill();var g=++VO.gen;AS.rid++;VO.sent=false;VO.final="";VO.interim="";VO.on=true;AS.vmsg="Parle maintenant…";AS.answer=null;AS.msg="";AS.show=null;AS.res=null;render();
+var go=function(){if(g!==VO.gen)return;var r=new SR();r.lang="fr-FR";r.interimResults=true;r.continuous=false;r.maxAlternatives=1;VO.cur=r;
+r.onresult=function(e){if(g!==VO.gen)return;var t="";for(var i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;AS.q=t;VO.interim=t;var inp=document.getElementById("asi");if(inp)inp.value=t;
+if(e.results[e.results.length-1].isFinal){VO.final=t;clearTimeout(VO.tm);VO.tm=setTimeout(function(){voiceSend(g)},400)}};
+r.onerror=function(e){if(g!==VO.gen)return;if(e.error==="aborted")return;if(e.error==="not-allowed"||e.error==="service-not-allowed"){VO.sent=true;voiceKill();VO.on=false;AS.vmsg="Le micro est refusé : autorise-le dans les réglages du navigateur.";render();return}if(e.error==="no-speech"){voiceSend(g);return}VO.sent=true;voiceKill();VO.on=false;AS.vmsg="La dictée a échoué ("+e.error+"). Appuie sur « Parler » pour réessayer, ou écris ta recherche.";render()};
+r.onend=function(){if(g!==VO.gen)return;voiceSend(g)};
+VO.wd=setTimeout(function(){voiceSend(g)},12000);
+try{r.start()}catch(x){VO.sent=true;voiceKill();VO.on=false;AS.vmsg="Impossible de démarrer le micro : appuie de nouveau sur « Parler ».";render()}};
+setTimeout(go,350)}
+function voiceStop(){var g=VO.gen;try{if(VO.cur)VO.cur.stop()}catch(e){}clearTimeout(VO.tm);VO.tm=setTimeout(function(){voiceSend(g)},700)}
+function voiceFinish(){voiceSend(VO.gen)}
 render();
 </script>
 </body>
