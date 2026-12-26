@@ -1036,7 +1036,7 @@ function voiceSend(g){if(g!==VO.gen||VO.sent)return;VO.sent=true;var t=String(VO
 if(t){AS.q=t;AS.fromVoice=true;AS.vmsg="";assistGo()}else{AS.vmsg="Je n’ai rien entendu : appuie sur « Parler » et réessaie.";render()}}
 function voiceStart(){var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(!SR){AS.vmsg="La dictée n’est pas disponible dans ce navigateur. Utilise le micro 🎤 du clavier de ton téléphone dans le champ ci-dessous.";render();return}
-try{if(window.speechSynthesis)speechSynthesis.cancel()}catch(e){}
+try{if(window.speechSynthesis){speechSynthesis.cancel();if(!VO.unl){var u0=new SpeechSynthesisUtterance(" ");u0.volume=0;speechSynthesis.speak(u0);VO.unl=1}}}catch(e){}
 voiceKill();var g=++VO.gen;AS.rid++;VO.sent=false;VO.final="";VO.interim="";VO.on=true;AS.vmsg="Parle maintenant…";AS.answer=null;AS.msg="";AS.show=null;AS.res=null;render();
 var go=function(){if(g!==VO.gen)return;var r=new SR();r.lang="fr-FR";r.interimResults=true;r.continuous=false;r.maxAlternatives=1;VO.cur=r;
 r.onresult=function(e){if(g!==VO.gen)return;var t="";for(var i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;AS.q=t;VO.interim=t;var inp=document.getElementById("asi");if(inp)inp.value=t;
@@ -1044,8 +1044,8 @@ if(e.results[e.results.length-1].isFinal){VO.final=t;clearTimeout(VO.tm);VO.tm=s
 r.onerror=function(e){if(g!==VO.gen)return;if(e.error==="aborted")return;if(e.error==="not-allowed"||e.error==="service-not-allowed"){VO.sent=true;voiceKill();VO.on=false;AS.vmsg="Le micro est refusé : autorise-le dans les réglages du navigateur.";render();return}if(e.error==="no-speech"){voiceSend(g);return}VO.sent=true;voiceKill();VO.on=false;AS.vmsg="La dictée a échoué ("+e.error+"). Appuie sur « Parler » pour réessayer, ou écris ta recherche.";render()};
 r.onend=function(){if(g!==VO.gen)return;voiceSend(g)};
 VO.wd=setTimeout(function(){voiceSend(g)},12000);
-try{r.start()}catch(x){VO.sent=true;voiceKill();VO.on=false;AS.vmsg="Impossible de démarrer le micro : appuie de nouveau sur « Parler ».";render()}};
-setTimeout(go,350)}
+try{r.start()}catch(x){if(VO.retry){VO.retry=0;VO.sent=true;voiceKill();VO.on=false;AS.vmsg="Impossible de démarrer le micro : appuie de nouveau sur « Parler ».";render()}else{VO.retry=1;VO.cur=null;setTimeout(go,300)}}};
+VO.retry=0;go()}
 function voiceStop(){var g=VO.gen;try{if(VO.cur)VO.cur.stop()}catch(e){}clearTimeout(VO.tm);VO.tm=setTimeout(function(){voiceSend(g)},700)}
 function voiceFinish(){voiceSend(VO.gen)}
 render();
