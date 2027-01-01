@@ -913,7 +913,8 @@ TB.selPts=sel;if(TB.fitNext&&sel.length>1){m.fitBounds(sel,{padding:[30,30]});TB
 var ASAPX=false;
 var VO={on:false,speak:true,final:"",interim:"",gen:0,cur:null,sent:true,retry:0};
 AS.rid=AS.rid||0;AS.show=null;AS.vmsg="";AS.fromVoice=false;AS.answer=null;AS.busy="";AS.wantLine="";AS.stops=[];AS.note="";
-function assistSay(t){if(!AS.fromVoice||!VO.speak||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;try{var u=new SpeechSynthesisUtterance(t);u.lang="fr-FR";speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function assistSay(t){if(!AS.fromVoice||!VO.speak||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;VO.say=t;clearTimeout(VO.sayT);VO.sayT=setTimeout(function(){voiceSpeak(t,0)},450)}
+function voiceSpeak(t,n){if(VO.say!==t)return;try{var ss=window.speechSynthesis;try{ss.cancel()}catch(e){}try{ss.resume()}catch(e){}var u=new SpeechSynthesisUtterance(t);u.lang="fr-FR";u.rate=1;u.volume=1;var vs=ss.getVoices?ss.getVoices():[],fv=vs.filter(function(v){return /^fr/i.test(v.lang)})[0];if(fv)u.voice=fv;var started=false;u.onstart=function(){started=true};window.__u=u;setTimeout(function(){ss.speak(u)},60);if(n<2)setTimeout(function(){if(!started&&VO.say===t&&!ss.speaking)voiceSpeak(t,n+1)},1600)}catch(e){}}
 function assistClock(q){var n=tNorm(q).replace(/['’-]/g," ");if(/tram|\bbus\b|\bligne|passe\b|passent|prochain|arret|depart|horaire/.test(n))return false;
 var h=/quelle heure (est il|il est)|heure (actuelle|qu il est)|il est quelle heure|l heure (maintenant|actuelle)/.test(n),d=/quel jour|quelle date|on est (le|quel)|date d aujourd|jour sommes|aujourd hui on est/.test(n);if(!h&&!d)return false;
 var now=new Date(),dt=now.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"Europe/Paris"}),tp=new Intl.DateTimeFormat("fr-FR",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Europe/Paris"}).formatToParts(now),hh=+tp.filter(function(x){return x.type==="hour"})[0].value,mm=+tp.filter(function(x){return x.type==="minute"})[0].value;
@@ -957,7 +958,7 @@ function voiceSend(g){if(g!==VO.gen||VO.sent)return;VO.sent=true;var t=String(VO
 if(t){AS.q=t;AS.fromVoice=true;AS.vmsg="";assistGo()}else{AS.vmsg="Je n’ai rien entendu : appuie sur « Parler » et réessaie.";render()}}
 function voiceStart(){var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(!SR){AS.vmsg="La dictée n’est pas disponible dans ce navigateur. Utilise le micro 🎤 du clavier de ton téléphone dans le champ ci-dessous.";render();return}
-try{if(window.speechSynthesis)speechSynthesis.cancel()}catch(e){}
+VO.say="";clearTimeout(VO.sayT);try{if(window.speechSynthesis)speechSynthesis.cancel()}catch(e){}
 voiceKill();var g=++VO.gen;AS.rid++;VO.sent=false;VO.final="";VO.interim="";VO.on=true;AS.vmsg="Parle maintenant…";AS.answer=null;AS.msg="";AS.show=null;AS.res=null;render();
 var go=function(){if(g!==VO.gen)return;var r=new SR();r.lang="fr-FR";r.interimResults=true;r.continuous=false;r.maxAlternatives=1;VO.cur=r;
 r.onresult=function(e){if(g!==VO.gen)return;var t="";for(var i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;AS.q=t;VO.interim=t;var inp=document.getElementById("asi");if(inp)inp.value=t;
